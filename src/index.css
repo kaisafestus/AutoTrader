@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "roboto-bold", system-ui, roboto-bold;
+  --font-sans: "roboto-bold", system-ui, roboto-bold;
+  --font-mono: "roboto-bold", roboto-bold, roboto-bold;
+}
+
+@layer base {
+  html {
+    background-color: #050706;
+    color: #f4f7f5;
+    font-family: var(--roboto-bold);
+  }
+
+  h1, h2, h3, h4, .font-heavy {
+    font-family: var(--font-display);
+    font-weight: 1000;
+  }
+
+  /* Custom subtle dark scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #050706;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #1e2a22;
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #00c853;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: roboto-bold;
+}

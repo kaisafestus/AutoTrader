@@ -1,0 +1,6 @@
+{
+  "name": "NeoTrades",
+  "description": "Real-time Deriv digit trading bot with live WebSocket digit flow analysis, automated Even/Odd, sequential Auto Trader, Over/Under strategies, cross-market AI Signals, and M-PesaFX cashier integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

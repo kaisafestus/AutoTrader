@@ -1,0 +1,233 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowUpRight, Search } from 'lucide-react';
+import { useDeriv } from '../context/DerivContext';
+import { scanAllMarketSignals } from '../lib/strategies';
+import { DERIV_MARKETS, TICK_WINDOW_OPTIONS } from '../lib/markets';
+import type { MarketSignal, NavTab, OverUnderMode, SignalStrategyKey } from '../types/deriv';
+
+interface AISignalsPanelProps {
+  onNavigate: (
+    tab: NavTab,
+    opts?: { symbol?: string; evenOddSide?: 'even' | 'odd'; overUnderMode?: OverUnderMode }
+  ) => void;
+}
+
+const FILTER_TABS: Array<{ key: 'all' | SignalStrategyKey; label: string }> = [
+  { key: 'all', label: 'All Signals' },
+  { key: 'even', label: 'Even' },
+  { key: 'odd', label: 'Odd' },
+  { key: 'auto-trader', label: 'Auto Trader' },
+  { key: 'over1', label: 'Over 1' },
+  { key: 'under8', label: 'Under 8' },
+  { key: 'over2', label: 'Over 2' },
+];
+
+export const AISignalsPanel: React.FC<AISignalsPanelProps> = ({ onNavigate }) => {
+  const { markets, settings, updateSettings } = useDeriv();
+  const [filter, setFilter] = useState<'all' | SignalStrategyKey>('all');
+  const [search, setSearch] = useState('');
+  const [entryOnly, setEntryOnly] = useState(false);
+
+  const allSignals = useMemo(
+    () => scanAllMarketSignals(markets, settings.tickWindow),
+    [markets, settings.tickWindow]
+  );
+
+  const loadedMarketsCount = useMemo(
+    () => DERIV_MARKETS.filter((m) => (markets[m.symbol]?.digits.length ?? 0) >= 20).length,
+    [markets]
+  );
+
+  const filteredSignals = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allSignals.filter((sig) => {
+      if (filter !== 'all' && sig.strategyKey !== filter) return false;
+      if (entryOnly && !sig.entryNow) return false;
+      if (
+        q &&
+        !sig.marketName.toLowerCase().includes(q) &&
+        !sig.symbol.toLowerCase().includes(q) &&
+        !sig.strategyLabel.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allSignals, filter, entryOnly, search]);
+
+  const countsByKey = useMemo(() => {
+    const map: Record<string, number> = { all: allSignals.length };
+    for (const s of allSignals) {
+      map[s.strategyKey] = (map[s.strategyKey] || 0) + 1;
+    }
+    return map;
+  }, [allSignals]);
+
+  const handleOpen = (sig: MarketSignal) => {
+    if (sig.strategyKey === 'even' || sig.strategyKey === 'odd') {
+      onNavigate('even-odd', { symbol: sig.symbol, evenOddSide: sig.strategyKey });
+    } else if (sig.strategyKey === 'auto-trader') {
+      onNavigate('auto-trader', { symbol: sig.symbol });
+    } else {
+      onNavigate('over-under', { symbol: sig.symbol, overUnderMode: sig.strategyKey });
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Scanner Summary Bar */}
+      <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-black text-white">Cross-Market Strategy Signals</h2>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Scanning {loadedMarketsCount}/{DERIV_MARKETS.length} Deriv indices using live {settings.tickWindow}-tick digit distributions across every NeoTrades strategy.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold text-zinc-400">Window</span>
+          <div className="flex items-center bg-[#050706] border border-[#1E2A22] rounded-md p-0.5">
+            {TICK_WINDOW_OPTIONS.map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => updateSettings({ tickWindow: w })}
+                className={`px-2 py-1 text-xs font-mono font-bold rounded-sm tabular-nums ${
+                  settings.tickWindow === w
+                    ? 'bg-[#00C853] text-black font-black'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {w}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Filters Row */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1 bg-[#0B100D] border border-[#1E2A22] rounded-md p-1">
+          {FILTER_TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setFilter(t.key)}
+              className={`px-3 py-1.5 text-xs font-black rounded-sm transition-colors whitespace-nowrap tabular-nums ${
+                filter === t.key
+                  ? 'bg-[#00C853] text-black'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              {t.label} ({countsByKey[t.key] || 0})
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-xs font-bold text-zinc-300 cursor-pointer whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={entryOnly}
+              onChange={(e) => setEntryOnly(e.target.checked)}
+              className="accent-[#00C853] w-4 h-4"
+            />
+            Entry tick active now
+          </label>
+
+          <div className="relative flex-1 sm:w-56">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter market..."
+              className="w-full bg-[#0B100D] border border-[#1E2A22] rounded-md pl-8 pr-3 py-2 text-xs text-white focus:outline-none focus:border-[#00C853]"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Signals Table */}
+      <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">
+              <tr>
+                <th className="py-3 px-4 font-black">Market</th>
+                <th className="py-3 px-4 font-black">Strategy</th>
+                <th className="py-3 px-4 font-black">Contract</th>
+                <th className="py-3 px-4 font-black">Bar Ranks (G/B/Y/R)</th>
+                <th className="py-3 px-4 font-black text-center">Entry Digit(s)</th>
+                <th className="py-3 px-4 font-black text-center">Live Tick</th>
+                <th className="py-3 px-4 font-black">Condition Proof</th>
+                <th className="py-3 px-4 font-black text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#17201A]">
+              {filteredSignals.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-sm text-zinc-500">
+                    {loadedMarketsCount === 0
+                      ? 'Connecting to Deriv WebSocket tick feeds...'
+                      : 'No markets currently match the selected filter.'}
+                  </td>
+                </tr>
+              ) : (
+                filteredSignals.map((sig) => (
+                  <tr
+                    key={sig.id}
+                    className={`transition-colors ${
+                      sig.entryNow ? 'bg-[#0D1E13] hover:bg-[#112819]' : 'hover:bg-[#101813]'
+                    }`}
+                  >
+                    <td className="py-3 px-4 font-black text-white whitespace-nowrap">
+                      {sig.marketName}
+                    </td>
+                    <td className="py-3 px-4 font-black text-[#00C853] whitespace-nowrap">
+                      {sig.strategyLabel}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-zinc-200 whitespace-nowrap">
+                      {sig.contractSummary}
+                    </td>
+                    <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
+                      <span className="text-[#00C853] font-black">{sig.greenDigit}</span>
+                      <span className="text-zinc-600 mx-0.5">/</span>
+                      <span className="text-[#3B82F6] font-black">{sig.blueDigit}</span>
+                      <span className="text-zinc-600 mx-0.5">/</span>
+                      <span className="text-[#FACC15] font-black">{sig.yellowDigit}</span>
+                      <span className="text-zinc-600 mx-0.5">/</span>
+                      <span className="text-[#EF4444] font-black">{sig.redDigit}</span>
+                    </td>
+                    <td className="py-3 px-4 text-center font-mono font-black text-[#FACC15] whitespace-nowrap">
+                      {sig.entryDigits.length > 0 ? sig.entryDigits.join(', ') : 'Instant'}
+                    </td>
+                    <td className="py-3 px-4 text-center font-mono font-black tabular-nums whitespace-nowrap">
+                      <span className={sig.entryNow ? 'text-[#00C853]' : 'text-white'}>
+                        {sig.lastDigit ?? '—'}
+                      </span>
+                      {sig.entryNow && (
+                        <span className="ml-1.5 text-[10px] text-[#FACC15]">HIT</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-zinc-400 max-w-xs truncate">{sig.summary}</td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleOpen(sig)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#00C853] hover:bg-[#16A34A] text-black text-xs font-black rounded-md transition-colors"
+                      >
+                        Load
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
