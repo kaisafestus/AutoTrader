@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/api/((?!index).*)", "destination": "/api/index?__route=/api/$1" },
+    { "source": "/callback", "destination": "/api/index?__route=/callback" },
+    { "source": "/callback/(.*)", "destination": "/api/index?__route=/callback/$1" },
+    { "source": "/auth/callback", "destination": "/api/index?__route=/auth/callback" },
+    { "source": "/auth/callback/(.*)", "destination": "/api/index?__route=/auth/callback/$1" },
+    { "source": "/.well-known/assetlinks.json", "destination": "/api/index?__route=/.well-known/assetlinks.json" }
+  ]
+}
