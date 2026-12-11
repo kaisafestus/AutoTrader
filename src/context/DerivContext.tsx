@@ -19,12 +19,9 @@ import type {
   ExecutedTrade,
   MarketTickState,
   MpesaFxRates,
-  StoredOAuthAccount,
 } from '../types/deriv';
 
 const DEFAULT_SETTINGS: BotSettings = {
-  appId: '358oHW6rUJU5INrTucH9g',
-  usePublicTickFallback: true,
   tickWindow: 100,
   defaultStake: 1,
   defaultDuration: 1,
@@ -36,8 +33,6 @@ const DEFAULT_SETTINGS: BotSettings = {
 };
 
 const SETTINGS_STORAGE_KEY = 'neotrades_settings_v1';
-const OAUTH_ACCOUNTS_KEY = 'neotrades_oauth_accounts';
-const ACTIVE_TOKEN_KEY = 'neotrades_active_token';
 const CASHIER_HISTORY_KEY = 'neotrades_cashier_history_v1';
 const TRADES_STORAGE_KEY = 'neotrades_trade_history_v1';
 const PAPER_BALANCE_STORAGE_KEY = 'neotrades_paper_balance_v1';
@@ -68,32 +63,10 @@ export interface TradeRequest {
 
 interface ServerConfig {
   appName: string;
-  appId: string;
-  publicTickAppId: string;
-  markupPct: number;
-  scopes: string[];
-  callbackUrl: string;
-  localCallbackUrl: string;
-  appUrl: string | null;
-}
-
-export interface DerivRegisteredApp {
-  app_id: number;
-  name: string;
-  app_markup_percentage?: number;
-  redirect_uri?: string;
-  scopes?: string[];
-}
-
-export interface DerivMarkupSummary {
-  totalAppMarkupUsd: number;
-  totalTransactions: number;
-  monthLabel: string;
 }
 
 interface DerivContextValue {
   wsStatus: WsStatus;
-  activeWsAppId: string;
   wsError: string | null;
   serverConfig: ServerConfig;
   settings: BotSettings;
@@ -111,13 +84,11 @@ interface DerivContextValue {
   paperBalance: number;
   resetPaperBalance: () => void;
   accountList: DerivAccountSummary[];
-  storedOAuthAccounts: StoredOAuthAccount[];
   profileSettings: DerivProfileSettings | null;
   accountStatus: DerivAccountStatus | null;
-  authorizeWithToken: (token: string) => Promise<boolean>;
   switchAccount: (loginid: string) => Promise<boolean>;
-  openOAuthLogin: () => Promise<void>;
-  disconnectAccount: () => void;
+  openOAuthLogin: () => void;
+  disconnectAccount: () => Promise<void>;
   // Trading & History
   trades: ExecutedTrade[];
   executeTrade: (req: TradeRequest) => Promise<ExecutedTrade>;
@@ -141,8 +112,6 @@ interface DerivContextValue {
     description?: string;
   }) => Promise<{ ok: boolean; message: string }>;
   paymentAgents: Array<{ paymentagent_loginid: string; name: string; min_withdrawal?: number; max_withdrawal?: number; withdrawal_commission?: string }>;
-  registeredApps: DerivRegisteredApp[];
-  markupSummary: DerivMarkupSummary | null;
   reconnectWs: () => void;
 }
 
@@ -170,20 +139,19 @@ function loadSettings(): BotSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Partial<BotSettings> & Record<string, unknown>;
+    return {
+      tickWindow: typeof parsed.tickWindow === 'number' ? parsed.tickWindow : DEFAULT_SETTINGS.tickWindow,
+      defaultStake: typeof parsed.defaultStake === 'number' ? parsed.defaultStake : DEFAULT_SETTINGS.defaultStake,
+      defaultDuration: typeof parsed.defaultDuration === 'number' ? parsed.defaultDuration : DEFAULT_SETTINGS.defaultDuration,
+      takeProfit: typeof parsed.takeProfit === 'number' ? parsed.takeProfit : DEFAULT_SETTINGS.takeProfit,
+      stopLoss: typeof parsed.stopLoss === 'number' ? parsed.stopLoss : DEFAULT_SETTINGS.stopLoss,
+      martingaleMultiplier: typeof parsed.martingaleMultiplier === 'number' ? parsed.martingaleMultiplier : DEFAULT_SETTINGS.martingaleMultiplier,
+      cooldownTicks: typeof parsed.cooldownTicks === 'number' ? parsed.cooldownTicks : DEFAULT_SETTINGS.cooldownTicks,
+      soundAlerts: typeof parsed.soundAlerts === 'boolean' ? parsed.soundAlerts : DEFAULT_SETTINGS.soundAlerts,
+    };
   } catch {
     return DEFAULT_SETTINGS;
-  }
-}
-
-function loadStoredAccounts(): StoredOAuthAccount[] {
-  try {
-    const raw = localStorage.getItem(OAUTH_ACCOUNTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
   }
 }
 
@@ -248,29 +216,12 @@ function playBeep(win: boolean) {
 export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [settings, setSettings] = useState<BotSettings>(loadSettings);
   const [serverConfig, setServerConfig] = useState<ServerConfig>({
-    appName: 'DeriDesk',
-    appId: '358oHW6rUJU5INrTucH9g',
-    publicTickAppId: '1089',
-    markupPct: 3,
-    scopes: ['Trade', 'Account management', 'Application insights', 'Payments'],
-    callbackUrl: `${window.location.origin}/callback`,
-    localCallbackUrl: 'http://localhost:5173/callback',
-    appUrl: window.location.origin,
+    appName: 'NeoTrades',
   });
 
   const [wsStatus, setWsStatus] = useState<WsStatus>('connecting');
-  const [activeWsAppId, setActiveWsAppId] = useState<string>('1089');
   const [wsError, setWsError] = useState<string | null>(null);
   const [markets, setMarkets] = useState<Record<string, MarketTickState>>(createInitialMarkets);
-
-  const [storedOAuthAccounts, setStoredOAuthAccounts] = useState<StoredOAuthAccount[]>(loadStoredAccounts);
-  const [activeToken, setActiveToken] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(ACTIVE_TOKEN_KEY);
-    } catch {
-      return null;
-    }
-  });
 
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [isAuthorizing, setIsAuthorizing] = useState(false);
@@ -290,8 +241,6 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [paymentAgents, setPaymentAgents] = useState<
     Array<{ paymentagent_loginid: string; name: string; min_withdrawal?: number; max_withdrawal?: number; withdrawal_commission?: string }>
   >([]);
-  const [registeredApps, setRegisteredApps] = useState<DerivRegisteredApp[]>([]);
-  const [markupSummary, setMarkupSummary] = useState<DerivMarkupSummary | null>(null);
 
   const [cashierHistory, setCashierHistory] = useState<CashierRecord[]>(loadCashierHistory);
   const [mpesaRates, setMpesaRates] = useState<MpesaFxRates>({
@@ -325,16 +274,16 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const authPingIntervalRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const soundRef = useRef<boolean>(settings.soundAlerts);
-  const activeTokenRef = useRef<string | null>(activeToken);
-  const settingsRef = useRef<BotSettings>(settings);
+  const activeLoginIdRef = useRef<string | null>(activeLoginId);
+  const isAuthorizedRef = useRef<boolean>(isAuthorized);
   const liveDigitsRef = useRef<Record<string, { digits: number[]; tickCount: number }>>({});
   const tickListenersRef = useRef<Set<(ev: LiveTickEvent) => void>>(new Set());
   const preferTwoStepBuyRef = useRef<boolean>(false);
   const [connectNonce, setConnectNonce] = useState(0);
 
   soundRef.current = settings.soundAlerts;
-  activeTokenRef.current = activeToken;
-  settingsRef.current = settings;
+  activeLoginIdRef.current = activeLoginId;
+  isAuthorizedRef.current = isAuthorized;
 
   const subscribeLiveTick = useCallback((listener: (ev: LiveTickEvent) => void) => {
     tickListenersRef.current.add(listener);
@@ -393,13 +342,20 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, []);
 
-  // Load server config and M-PesaFX FX rates
+  // Remove any legacy stored OAuth tokens from browser storage & load public display config
   useEffect(() => {
+    try {
+      localStorage.removeItem('neotrades_active_token');
+      localStorage.removeItem('neotrades_oauth_accounts');
+    } catch {
+      // ignore
+    }
+
     fetch('/api/deriv/config')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.appId) {
-          setServerConfig(data);
+        if (data?.appName) {
+          setServerConfig({ appName: String(data.appName) });
         }
       })
       .catch(() => {});
@@ -506,437 +462,301 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       .catch(() => {});
   }, [sendRequest]);
 
-  const performAuthorize = useCallback(
-    async (token: string, preferredAccountId?: string): Promise<boolean> => {
-      const cleaned = token.trim();
-      if (!cleaned) return false;
-      setIsAuthorizing(true);
-      setAuthError(null);
+  const openAuthSocketForAccount = useCallback(
+    async (accountId: string, isVirtualAcct: boolean) => {
+      try {
+        const otpResp = await fetch('/api/deriv/session/otp', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'NeoTrades',
+          },
+          body: JSON.stringify({ accountId }),
+        });
+        if (!otpResp.ok) return false;
 
-      const isNewPortalToken = cleaned.startsWith('pat_') || cleaned.startsWith('ory_at_');
+        const otpJson = (await otpResp.json()) as {
+          mode?: 'otp' | 'legacy';
+          otp?: string | null;
+          url?: string | null;
+          token?: string;
+        };
 
-      // 1) For new Deriv Developer Portal tokens (pat_ / ory_at_), authenticate via
-      //    Deriv Options REST API (/api/deriv/options/accounts) first so it works cleanly
-      //    without waiting on legacy ws.derivws.com or hitting browser CORS.
-      if (isNewPortalToken) {
-        try {
-          const acctResp = await fetch('/api/deriv/options/accounts', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${cleaned}`,
-            },
-            body: JSON.stringify({ appId: settingsRef.current.appId.trim() || serverConfig.appId }),
-          });
+        if (otpJson.mode === 'legacy' && otpJson.token) {
+          const res = await sendRequest({ authorize: otpJson.token });
+          if (res.error) return false;
+          const auth = res.authorize as {
+            loginid: string;
+            currency: string;
+            is_virtual: number;
+            balance: number;
+            country?: string;
+          };
+          setIsAuthorized(true);
+          setActiveLoginId(auth.loginid);
+          setActiveCurrency(auth.currency || 'USD');
+          setIsVirtual(Boolean(auth.is_virtual));
+          setBalance(Number(auth.balance ?? 0));
+          wsRef.current?.send(JSON.stringify({ balance: 1, subscribe: 1 }));
+          sendRequest({ get_settings: 1 })
+            .then((r) => {
+              if (r.get_settings) setProfileSettings(r.get_settings as DerivProfileSettings);
+            })
+            .catch(() => {});
+          sendRequest({ get_account_status: 1 })
+            .then((r) => {
+              if (r.get_account_status) setAccountStatus(r.get_account_status as DerivAccountStatus);
+            })
+            .catch(() => {});
+          const countryCode = auth.country || 'ke';
+          sendRequest({ paymentagent_list: countryCode, currency: auth.currency || 'USD' })
+            .then((r) => {
+              const pa = r.paymentagent_list as { list?: typeof paymentAgents } | undefined;
+              if (Array.isArray(pa?.list)) setPaymentAgents(pa.list);
+            })
+            .catch(() => {});
+          refreshAccountReports();
+          return true;
+        }
 
-          if (acctResp.ok) {
-            const payload = (await acctResp.json()) as {
-              data?: Array<{
-                account_id?: string;
-                loginid?: string;
-                currency?: string;
-                balance?: number | string;
-                account_type?: string;
-                group?: string;
-                is_virtual?: boolean | number;
-              }>;
-              accounts?: Array<{
-                account_id?: string;
-                loginid?: string;
-                currency?: string;
-                balance?: number | string;
-                account_type?: string;
-                group?: string;
-                is_virtual?: boolean | number;
-              }>;
+        const otpUrl =
+          otpJson.url ||
+          (otpJson.otp
+            ? `wss://api.derivws.com/trading/v1/options/ws/${
+                isVirtualAcct ? 'demo' : 'real'
+              }?otp=${encodeURIComponent(otpJson.otp)}`
+            : null);
+
+        if (!otpUrl) return false;
+
+        if (authPingIntervalRef.current) {
+          window.clearInterval(authPingIntervalRef.current);
+          authPingIntervalRef.current = null;
+        }
+        if (authWsRef.current) {
+          try {
+            authWsRef.current.close();
+          } catch {
+            // ignore
+          }
+        }
+
+        const authWs = new WebSocket(otpUrl);
+        authWsRef.current = authWs;
+
+        authWs.onopen = () => {
+          authWs.send(JSON.stringify({ balance: 1, subscribe: 1 }));
+          authPingIntervalRef.current = window.setInterval(() => {
+            if (authWs.readyState === WebSocket.OPEN) {
+              authWs.send(JSON.stringify({ ping: 1 }));
+            }
+          }, 25000);
+          refreshAccountReports();
+        };
+
+        authWs.onmessage = (ev) => {
+          let m: Record<string, unknown>;
+          try {
+            m = JSON.parse(ev.data as string);
+          } catch {
+            return;
+          }
+          const reqId = typeof m.req_id === 'number' ? m.req_id : null;
+          if (reqId !== null && pendingRef.current.has(reqId)) {
+            const w = pendingRef.current.get(reqId)!;
+            pendingRef.current.delete(reqId);
+            w.resolve(m);
+          }
+          if (m.msg_type === 'balance' && m.balance) {
+            const b = m.balance as { balance?: number; currency?: string };
+            if (typeof b.balance === 'number') setBalance(b.balance);
+            if (b.currency) setActiveCurrency(b.currency);
+          }
+          if (m.msg_type === 'proposal_open_contract' && m.proposal_open_contract) {
+            const poc = m.proposal_open_contract as {
+              contract_id?: number;
+              is_sold?: number;
+              status?: string;
+              profit?: number;
+              payout?: number;
+              sell_price?: number;
+              entry_tick_display_value?: string;
+              exit_tick_display_value?: string;
+              subscription?: { id?: string };
             };
-            const rawList = Array.isArray(payload)
-              ? (payload as NonNullable<typeof payload.data>)
-              : Array.isArray(payload?.data)
-              ? payload.data
-              : Array.isArray(payload?.accounts)
-              ? payload.accounts
-              : [];
-
-            if (rawList.length > 0) {
-              const normalized: DerivAccountSummary[] = rawList.map((a) => {
-                const id = String(a.account_id || a.loginid || '');
-                const virtual =
-                  typeof a.is_virtual === 'boolean'
-                    ? a.is_virtual
-                    : typeof a.is_virtual === 'number'
-                    ? Boolean(a.is_virtual)
-                    : a.account_type === 'demo' ||
-                      a.group === 'demo' ||
-                      id.toUpperCase().startsWith('VR') ||
-                      id.toUpperCase().startsWith('DEMO');
-                return {
-                  loginid: id,
-                  currency: a.currency || 'USD',
-                  is_virtual: virtual,
-                  account_type: a.account_type || (virtual ? 'demo' : 'real'),
-                  landing_company_name: 'Deriv Options API',
-                };
-              });
-
-              const chosenRaw =
-                (preferredAccountId
-                  ? rawList.find((a) => String(a.account_id || a.loginid) === preferredAccountId)
-                  : undefined) || rawList[0];
-              const chosenId = String(chosenRaw.account_id || chosenRaw.loginid || '');
-              const chosenMeta = normalized.find((n) => n.loginid === chosenId) || normalized[0];
-              const parsedBal = Number(chosenRaw.balance ?? 0);
-
-              setIsAuthorized(true);
-              setActiveLoginId(chosenId);
-              setActiveCurrency(chosenMeta.currency);
-              setIsVirtual(chosenMeta.is_virtual);
-              setBalance(Number.isFinite(parsedBal) ? parsedBal : 0);
-              setAccountList(normalized);
-              setActiveToken(cleaned);
-
-              try {
-                localStorage.setItem(ACTIVE_TOKEN_KEY, cleaned);
-              } catch {
-                // ignore
-              }
-
-              // Open dedicated authenticated Deriv Options WebSocket via OTP for live trading & balance
-              try {
-                const otpResp = await fetch('/api/deriv/options/otp', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${cleaned}`,
-                  },
-                  body: JSON.stringify({
-                    accountId: chosenId,
-                    appId: settingsRef.current.appId.trim() || serverConfig.appId,
-                  }),
-                });
-                if (otpResp.ok) {
-                  const otpJson = (await otpResp.json()) as {
-                    data?: { otp?: string; url?: string };
-                    otp?: string;
-                    url?: string;
-                  };
-                  const otpVal = otpJson?.data?.otp || otpJson?.otp;
-                  const otpUrl =
-                    otpJson?.data?.url ||
-                    otpJson?.url ||
-                    (otpVal
-                      ? `wss://api.derivws.com/trading/v1/options/ws/${
-                          chosenMeta.is_virtual ? 'demo' : 'real'
-                        }?otp=${encodeURIComponent(otpVal)}`
-                      : null);
-
-                  if (otpUrl) {
-                    if (authPingIntervalRef.current) {
-                      window.clearInterval(authPingIntervalRef.current);
-                      authPingIntervalRef.current = null;
-                    }
-                    if (authWsRef.current) {
-                      try {
-                        authWsRef.current.close();
-                      } catch {
-                        // ignore
-                      }
-                    }
-                    const authWs = new WebSocket(otpUrl);
-                    authWsRef.current = authWs;
-
-                    authWs.onopen = () => {
-                      authWs.send(JSON.stringify({ balance: 1, subscribe: 1 }));
-                      authPingIntervalRef.current = window.setInterval(() => {
-                        if (authWs.readyState === WebSocket.OPEN) {
-                          authWs.send(JSON.stringify({ ping: 1 }));
-                        }
-                      }, 25000);
-                      refreshAccountReports();
+            if (poc.contract_id && poc.is_sold === 1) {
+              const watcher = contractWatchersRef.current.get(poc.contract_id);
+              if (watcher) {
+                contractWatchersRef.current.delete(poc.contract_id);
+                const profit = Number(poc.profit ?? 0);
+                const won = poc.status === 'won' || profit > 0;
+                const exitStr = poc.exit_tick_display_value || '';
+                const exitDigit = exitStr ? Number.parseInt(exitStr.slice(-1), 10) : null;
+                if (soundRef.current) playBeep(won);
+                setTrades((prev) =>
+                  prev.map((tr) => {
+                    if (tr.id !== watcher.tradeId) return tr;
+                    const done: ExecutedTrade = {
+                      ...tr,
+                      status: won ? 'won' : 'lost',
+                      profit,
+                      payout: won ? Number(poc.sell_price ?? poc.payout ?? 0) : 0,
+                      entrySpot: poc.entry_tick_display_value || tr.entrySpot,
+                      exitSpot: exitStr || tr.exitSpot,
+                      exitDigit: Number.isNaN(exitDigit as number) ? null : exitDigit,
                     };
-
-                    authWs.onmessage = (ev) => {
-                      let m: Record<string, unknown>;
-                      try {
-                        m = JSON.parse(ev.data as string);
-                      } catch {
-                        return;
-                      }
-                      const reqId = typeof m.req_id === 'number' ? m.req_id : null;
-                      if (reqId !== null && pendingRef.current.has(reqId)) {
-                        const w = pendingRef.current.get(reqId)!;
-                        pendingRef.current.delete(reqId);
-                        w.resolve(m);
-                      }
-                      if (m.msg_type === 'balance' && m.balance) {
-                        const b = m.balance as { balance?: number; currency?: string };
-                        if (typeof b.balance === 'number') setBalance(b.balance);
-                        if (b.currency) setActiveCurrency(b.currency);
-                      }
-                      if (m.msg_type === 'proposal_open_contract' && m.proposal_open_contract) {
-                        const poc = m.proposal_open_contract as {
-                          contract_id?: number;
-                          is_sold?: number;
-                          status?: string;
-                          profit?: number;
-                          payout?: number;
-                          sell_price?: number;
-                          entry_tick_display_value?: string;
-                          exit_tick_display_value?: string;
-                          subscription?: { id?: string };
-                        };
-                        if (poc.contract_id && poc.is_sold === 1) {
-                          const watcher = contractWatchersRef.current.get(poc.contract_id);
-                          if (watcher) {
-                            contractWatchersRef.current.delete(poc.contract_id);
-                            const profit = Number(poc.profit ?? 0);
-                            const won = poc.status === 'won' || profit > 0;
-                            const exitStr = poc.exit_tick_display_value || '';
-                            const exitDigit = exitStr ? Number.parseInt(exitStr.slice(-1), 10) : null;
-                            if (soundRef.current) playBeep(won);
-                            setTrades((prev) =>
-                              prev.map((tr) => {
-                                if (tr.id !== watcher.tradeId) return tr;
-                                const done: ExecutedTrade = {
-                                  ...tr,
-                                  status: won ? 'won' : 'lost',
-                                  profit,
-                                  payout: won ? Number(poc.sell_price ?? poc.payout ?? 0) : 0,
-                                  entrySpot: poc.entry_tick_display_value || tr.entrySpot,
-                                  exitSpot: exitStr || tr.exitSpot,
-                                  exitDigit: Number.isNaN(exitDigit as number) ? null : exitDigit,
-                                };
-                                watcher.resolve(done);
-                                return done;
-                              })
-                            );
-                            if (poc.subscription?.id && authWs.readyState === WebSocket.OPEN) {
-                              authWs.send(JSON.stringify({ forget: poc.subscription.id }));
-                            }
-                            refreshAccountReports();
-                          }
-                        }
-                      }
-                    };
-
-                    authWs.onclose = () => {
-                      if (authPingIntervalRef.current) {
-                        window.clearInterval(authPingIntervalRef.current);
-                        authPingIntervalRef.current = null;
-                      }
-                      if (authWsRef.current === authWs) {
-                        authWsRef.current = null;
-                        // Keep authenticated OTP trading socket warm if user is still logged in
-                        const savedTok = activeTokenRef.current;
-                        if (savedTok && (savedTok.startsWith('pat_') || savedTok.startsWith('ory_at_'))) {
-                          window.setTimeout(() => {
-                            if (!authWsRef.current && activeTokenRef.current === savedTok) {
-                              void performAuthorize(savedTok, chosenId);
-                            }
-                          }, 1800);
-                        }
-                      }
-                    };
-                  }
+                    watcher.resolve(done);
+                    return done;
+                  })
+                );
+                if (poc.subscription?.id && authWs.readyState === WebSocket.OPEN) {
+                  authWs.send(JSON.stringify({ forget: poc.subscription.id }));
                 }
-              } catch {
-                // Keep account authorized via REST even if OTP WS fails
+                refreshAccountReports();
               }
-
-              setIsAuthorizing(false);
-              return true;
             }
           }
-        } catch {
-          // Fall through to standard WebSocket authorize below
-        }
-      }
+        };
 
-      // 2) Standard WebSocket authorize (waits up to 7s for socket open)
+        authWs.onclose = () => {
+          if (authPingIntervalRef.current) {
+            window.clearInterval(authPingIntervalRef.current);
+            authPingIntervalRef.current = null;
+          }
+          if (authWsRef.current === authWs) {
+            authWsRef.current = null;
+            if (isAuthorizedRef.current && activeLoginIdRef.current) {
+              const reconnectAcct = activeLoginIdRef.current;
+              window.setTimeout(() => {
+                if (!authWsRef.current && isAuthorizedRef.current && activeLoginIdRef.current === reconnectAcct) {
+                  void openAuthSocketForAccount(reconnectAcct, isVirtualAcct);
+                }
+              }, 1800);
+            }
+          }
+        };
+
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [refreshAccountReports, sendRequest]
+  );
+
+  const loadSessionAccounts = useCallback(
+    async (preferredAccountId?: string): Promise<boolean> => {
+      setIsAuthorizing(true);
+      setAuthError(null);
       try {
-        const res = await sendRequest({ authorize: cleaned });
-        if (res.error) {
-          const errObj = res.error as { message?: string };
-          setAuthError(errObj.message || 'Authorization rejected by Deriv.');
+        const resp = await fetch('/api/deriv/session/accounts', {
+          method: 'GET',
+          credentials: 'include',
+        });
+        if (!resp.ok) {
+          setIsAuthorizing(false);
+          return false;
+        }
+        const data = (await resp.json()) as {
+          authenticated?: boolean;
+          accounts?: Array<{
+            account_id?: string;
+            currency?: string;
+            balance?: number;
+            account_type?: string;
+            group?: string;
+            is_virtual?: boolean | number;
+          }>;
+        };
+
+        if (!data.authenticated || !Array.isArray(data.accounts) || data.accounts.length === 0) {
           setIsAuthorized(false);
           setIsAuthorizing(false);
           return false;
         }
 
-        const auth = res.authorize as {
-          loginid: string;
-          currency: string;
-          is_virtual: number;
-          balance: number;
-          email?: string;
-          fullname?: string;
-          country?: string;
-          account_list?: Array<{
-            loginid: string;
-            currency: string;
-            is_virtual: number;
-            landing_company_name?: string;
-            account_type?: string;
-            is_disabled?: number;
-          }>;
-        };
+        const normalized: DerivAccountSummary[] = data.accounts.map((a) => {
+          const id = String(a.account_id || '');
+          const virtual =
+            typeof a.is_virtual === 'boolean'
+              ? a.is_virtual
+              : typeof a.is_virtual === 'number'
+              ? Boolean(a.is_virtual)
+              : a.account_type === 'demo' ||
+                a.group === 'demo' ||
+                id.toUpperCase().startsWith('VR') ||
+                id.toUpperCase().startsWith('DEMO');
+          return {
+            loginid: id,
+            currency: a.currency || 'USD',
+            is_virtual: virtual,
+            account_type: a.account_type || (virtual ? 'demo' : 'real'),
+            landing_company_name: 'Deriv',
+          };
+        });
+
+        const chosenRaw =
+          (preferredAccountId
+            ? data.accounts.find((a) => String(a.account_id) === preferredAccountId)
+            : undefined) || data.accounts[0];
+        const chosenId = String(chosenRaw.account_id || '');
+        const chosenMeta = normalized.find((n) => n.loginid === chosenId) || normalized[0];
+        const parsedBal = Number(chosenRaw.balance ?? 0);
 
         setIsAuthorized(true);
-        setActiveLoginId(auth.loginid);
-        setActiveCurrency(auth.currency || 'USD');
-        setIsVirtual(Boolean(auth.is_virtual));
-        setBalance(Number(auth.balance ?? 0));
-        setActiveToken(cleaned);
+        setActiveLoginId(chosenId);
+        setActiveCurrency(chosenMeta.currency);
+        setIsVirtual(chosenMeta.is_virtual);
+        setBalance(Number.isFinite(parsedBal) ? parsedBal : 0);
+        setAccountList(normalized);
+        isAuthorizedRef.current = true;
+        activeLoginIdRef.current = chosenId;
 
-        try {
-          localStorage.setItem(ACTIVE_TOKEN_KEY, cleaned);
-        } catch {
-          // ignore
-        }
-
-        if (Array.isArray(auth.account_list)) {
-          setAccountList(
-            auth.account_list.map((a) => ({
-              loginid: a.loginid,
-              currency: a.currency || 'USD',
-              is_virtual: Boolean(a.is_virtual),
-              landing_company_name: a.landing_company_name,
-              account_type: a.account_type,
-              is_disabled: a.is_disabled,
-            }))
-          );
-        }
-
-        // Subscribe to balance updates
-        wsRef.current?.send(JSON.stringify({ balance: 1, subscribe: 1 }));
-
-        // Fetch profile settings, account status, statement, profit table
-        sendRequest({ get_settings: 1 })
-          .then((r) => {
-            if (r.get_settings) setProfileSettings(r.get_settings as DerivProfileSettings);
-          })
-          .catch(() => {});
-
-        sendRequest({ get_account_status: 1 })
-          .then((r) => {
-            if (r.get_account_status) setAccountStatus(r.get_account_status as DerivAccountStatus);
-          })
-          .catch(() => {});
-
-        const countryCode = auth.country || 'ke';
-        sendRequest({ paymentagent_list: countryCode, currency: auth.currency || 'USD' })
-          .then((r) => {
-            const pa = r.paymentagent_list as { list?: typeof paymentAgents } | undefined;
-            if (Array.isArray(pa?.list)) setPaymentAgents(pa.list);
-          })
-          .catch(() => {});
-
-        // Fetch Application Insights (enabled via user's DeriDesk scopes)
-        sendRequest({ app_list: 1 })
-          .then((r) => {
-            if (Array.isArray(r.app_list)) {
-              setRegisteredApps(r.app_list as DerivRegisteredApp[]);
-            }
-          })
-          .catch(() => {});
-
-        const now = new Date();
-        const pad = (n: number) => String(n).padStart(2, '0');
-        const dateFrom = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-01 00:00:00`;
-        const dateTo = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())} 23:59:59`;
-        sendRequest({ app_markup_statistics: 1, date_from: dateFrom, date_to: dateTo })
-          .then((r) => {
-            const st = r.app_markup_statistics as
-              | { total_app_markup_usd?: number; total_transactions_count?: number }
-              | undefined;
-            if (st && typeof st.total_app_markup_usd === 'number') {
-              setMarkupSummary({
-                totalAppMarkupUsd: Number(st.total_app_markup_usd),
-                totalTransactions: Number(st.total_transactions_count ?? 0),
-                monthLabel: now.toLocaleString('en-US', { month: 'short', year: 'numeric' }),
-              });
-            }
-          })
-          .catch(() => {});
-
-        refreshAccountReports();
+        await openAuthSocketForAccount(chosenId, chosenMeta.is_virtual);
         setIsAuthorizing(false);
         return true;
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Authorization failed.');
-        setIsAuthorized(false);
+      } catch {
         setIsAuthorizing(false);
         return false;
       }
     },
-    [sendRequest, refreshAccountReports, serverConfig.appId]
+    [openAuthSocketForAccount]
   );
 
-  // Listen for OAuth popup postMessage
+  // Restore active Deriv OAuth session on startup (including after full-page mobile redirect)
+  useEffect(() => {
+    void loadSessionAccounts();
+  }, [loadSessionAccounts]);
+
+  // Listen for OAuth popup completion strictly from same origin (no tokens in postMessage)
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
-      const origin = event.origin || '';
-      if (
-        origin &&
-        !origin.endsWith('.run.app') &&
-        !origin.includes('localhost') &&
-        !origin.includes('127.0.0.1') &&
-        origin !== window.location.origin
-      ) {
-        return;
-      }
+      if (event.origin !== window.location.origin) return;
 
       if (event.data?.type === 'DERIV_OAUTH_ERROR') {
         setAuthError(
-          `Deriv OAuth error: ${event.data.error || 'Authorization was declined or redirect URL did not match.'}`
+          typeof event.data.error === 'string' && event.data.error
+            ? event.data.error
+            : 'Deriv sign-in could not be completed. Please try again.'
         );
         return;
       }
 
-      if (event.data?.type === 'DERIV_OAUTH_CODE') {
-        setAuthError(
-          'Deriv returned an authorization code instead of acct1/token1 tokens. Use your numeric Deriv App ID or paste a Deriv API Token directly to authorize.'
-        );
-        return;
-      }
-
-      if (event.data?.type === 'DERIV_OAUTH_BEARER' && typeof event.data.accessToken === 'string') {
-        void performAuthorize(event.data.accessToken);
-        return;
-      }
-
-      if (event.data?.type === 'DERIV_OAUTH_SUCCESS' && Array.isArray(event.data.accounts)) {
-        const accounts = event.data.accounts as StoredOAuthAccount[];
-        if (accounts.length > 0) {
-          setStoredOAuthAccounts(accounts);
-          try {
-            localStorage.setItem(OAUTH_ACCOUNTS_KEY, JSON.stringify(accounts));
-          } catch {
-            // ignore
-          }
-          void performAuthorize(accounts[0].token);
-        } else {
-          setAuthError('Deriv callback finished without returning account tokens.');
-        }
+      if (event.data?.type === 'DERIV_OAUTH_READY') {
+        void loadSessionAccounts();
       }
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [performAuthorize]);
+  }, [loadSessionAccounts]);
 
-  // Connect & maintain Deriv WebSocket
+  // Connect & maintain Deriv public market tick stream
   useEffect(() => {
     let closedByEffect = false;
     let triedFallback = false;
 
-    const resolveInitialAppId = () => {
-      const configured = settingsRef.current.appId.trim();
-      // Deriv's public ws.derivws.com requires a numeric app_id; if the user configured
-      // an alphanumeric ID (e.g. 358oHW6rUJU5INrTucH9g) and fallback is enabled, connect
-      // the tick stream with Deriv's official public app_id 1089 right away to prevent WS reject loops.
-      if (/^\d+$/.test(configured)) return configured;
-      return settingsRef.current.usePublicTickFallback ? '1089' : configured || '1089';
-    };
+    const resolveInitialAppId = () => '1089';
 
     const subscribeAllMarkets = (ws: WebSocket) => {
       DERIV_MARKETS.forEach((m, index) => {
@@ -1188,7 +1008,6 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const startSseFallback = () => {
       if (closedByEffect || sseRef.current) return;
       setWsStatus('connecting');
-      setActiveWsAppId('options-relay');
       const es = new EventSource('/api/deriv/ticks/stream');
       sseRef.current = es;
 
@@ -1220,10 +1039,6 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       es.onerror = () => {
         if (!closedByEffect) setWsStatus('reconnecting');
       };
-
-      if (activeTokenRef.current) {
-        void performAuthorize(activeTokenRef.current);
-      }
     };
 
     const connect = (appIdToUse: string) => {
@@ -1237,7 +1052,6 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const ep = WS_ENDPOINTS[endpointIdx % WS_ENDPOINTS.length];
       const url = typeof ep.url === 'function' ? ep.url(appIdToUse) : ep.url;
-      setActiveWsAppId(ep.label === 'api.derivws.com' ? 'options-public' : appIdToUse);
 
       let ws: WebSocket;
       let opened = false;
@@ -1280,10 +1094,6 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }, 25000);
 
         subscribeAllMarkets(ws);
-
-        if (activeTokenRef.current) {
-          void performAuthorize(activeTokenRef.current);
-        }
       };
 
       ws.onmessage = (event) => {
@@ -1343,7 +1153,7 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         sseRef.current = null;
       }
     };
-  }, [connectNonce, performAuthorize, refreshAccountReports]);
+  }, [connectNonce]);
 
   const reconnectWs = useCallback(() => {
     setConnectNonce((n) => n + 1);
@@ -1351,53 +1161,49 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const switchAccount = useCallback(
     async (loginid: string): Promise<boolean> => {
-      const found = storedOAuthAccounts.find((a) => a.loginid === loginid);
-      if (found) {
-        return performAuthorize(found.token, loginid);
-      }
-      if (activeTokenRef.current && (activeTokenRef.current.startsWith('pat_') || activeTokenRef.current.startsWith('ory_at_'))) {
-        return performAuthorize(activeTokenRef.current, loginid);
-      }
-      setAuthError(
-        `No OAuth token saved for ${loginid}. Connect via Deriv OAuth or paste the API token for that account in Settings.`
-      );
-      return false;
+      return loadSessionAccounts(loginid);
     },
-    [storedOAuthAccounts, performAuthorize]
+    [loadSessionAccounts]
   );
 
-  const openOAuthLogin = useCallback(async () => {
+  const openOAuthLogin = useCallback(() => {
     setAuthError(null);
+    let inIframe = false;
     try {
-      const appIdParam = encodeURIComponent(settings.appId.trim() || serverConfig.appId);
-      const res = await fetch(`/api/deriv/oauth-url?app_id=${appIdParam}`);
-      if (!res.ok) throw new Error('Unable to generate Deriv OAuth URL.');
-      const { url } = (await res.json()) as { url: string };
-
-      const popup = window.open(url, 'deriv_oauth_popup', 'width=560,height=720');
-      if (!popup) {
-        setAuthError('Popup was blocked by your browser. Allow popups or authorize using a Deriv API Token below.');
-      }
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Failed to open Deriv login.');
+      inIframe = window.self !== window.top;
+    } catch {
+      inIframe = true;
     }
-  }, [settings.appId, serverConfig.appId]);
 
-  const disconnectAccount = useCallback(() => {
+    if (!inIframe) {
+      window.location.assign('/api/deriv/oauth-start');
+      return;
+    }
+
+    const popup = window.open('/api/deriv/oauth-start', 'deriv_oauth_popup', 'width=560,height=720');
+    if (!popup) {
+      setAuthError('Popup was blocked by your browser. Allow popups for this site and click Continue to Deriv again.');
+    }
+  }, []);
+
+  const disconnectAccount = useCallback(async () => {
     setIsAuthorized(false);
+    isAuthorizedRef.current = false;
+    activeLoginIdRef.current = null;
     setActiveLoginId(null);
-    setActiveToken(null);
     setBalance(0);
     setAccountList([]);
     setProfileSettings(null);
     setAccountStatus(null);
     setStatementTxs([]);
     setProfitTable([]);
-    setRegisteredApps([]);
-    setMarkupSummary(null);
     setAuthError(null);
     try {
-      localStorage.removeItem(ACTIVE_TOKEN_KEY);
+      await fetch('/api/deriv/session/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'NeoTrades' },
+      });
     } catch {
       // ignore
     }
@@ -1752,7 +1558,6 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const value: DerivContextValue = {
     wsStatus,
-    activeWsAppId,
     wsError,
     serverConfig,
     settings,
@@ -1769,10 +1574,8 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     paperBalance,
     resetPaperBalance,
     accountList,
-    storedOAuthAccounts,
     profileSettings,
     accountStatus,
-    authorizeWithToken: performAuthorize,
     switchAccount,
     openOAuthLogin,
     disconnectAccount,
@@ -1792,8 +1595,6 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     requestWithdrawalVerificationEmail,
     submitPaymentAgentWithdraw,
     paymentAgents,
-    registeredApps,
-    markupSummary,
     reconnectWs,
   };
 

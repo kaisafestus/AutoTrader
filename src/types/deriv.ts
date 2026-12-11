@@ -131,12 +131,6 @@ export interface MarketSignal {
   redDigit: number;
 }
 
-export interface StoredOAuthAccount {
-  loginid: string;
-  token: string;
-  currency: string;
-}
-
 export interface DerivAccountSummary {
   loginid: string;
   currency: string;
@@ -220,8 +214,6 @@ export interface DerivProfitRow {
 }
 
 export interface BotSettings {
-  appId: string;
-  usePublicTickFallback: boolean;
   tickWindow: number;
   defaultStake: number;
   defaultDuration: number;

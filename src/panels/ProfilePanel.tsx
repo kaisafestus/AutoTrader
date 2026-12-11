@@ -18,7 +18,6 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({
     isVirtual,
     balance,
     accountList,
-    storedOAuthAccounts,
     switchAccount,
     profileSettings,
     accountStatus,
@@ -33,7 +32,7 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({
         </div>
         <h2 className="text-2xl font-black text-white">Deriv Profile Not Connected</h2>
         <p className="text-sm text-zinc-400 max-w-md mx-auto">
-          Sign in with Deriv OAuth or paste your Deriv API token to load your live account identity, linked Real/Demo accounts, country, and verification status.
+          Continue to Deriv to authorize your account and view your live identity, linked Real/Demo accounts, and verification status.
         </p>
         <button
           type="button"
@@ -191,7 +190,6 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({
         <div className="divide-y divide-[#17201A]">
           {accountList.map((acct) => {
             const isCurrent = acct.loginid === activeLoginId;
-            const hasToken = storedOAuthAccounts.some((s) => s.loginid === acct.loginid);
             return (
               <div
                 key={acct.loginid}
@@ -211,9 +209,9 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (hasToken) void switchAccount(acct.loginid);
-                      else onOpenConnect();
+                    onClick={async () => {
+                      const ok = await switchAccount(acct.loginid);
+                      if (!ok) onOpenConnect();
                     }}
                     className="px-3 py-1.5 bg-[#121D16] hover:bg-[#00C853] hover:text-black border border-[#24362A] text-white font-black rounded-md transition-colors"
                   >

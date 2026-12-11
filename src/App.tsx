@@ -24,7 +24,6 @@ import { ProfilePanel } from './panels/ProfilePanel';
 import { CashierModal } from './components/CashierModal';
 import { ConnectModal } from './components/ConnectModal';
 import { ActivityDrawer } from './components/ActivityDrawer';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import type { NavTab, OverUnderMode } from './types/deriv';
 
@@ -52,7 +51,6 @@ const NeoTradesShell: React.FC = () => {
     activeCurrency,
     balance,
     paperBalance,
-    serverConfig,
   } = useDeriv();
 
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
@@ -246,8 +244,6 @@ const NeoTradesShell: React.FC = () => {
                 {!isAuthorized ? 'Paper Mode' : isVirtual ? 'Demo' : 'Real'}
               </p>
             </button>
-
-            <PWAInstallButton hostedUrl={serverConfig.appUrl || undefined} />
 
             {/* Deriv-style Activity Drawer Button */}
             <button

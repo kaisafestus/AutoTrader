@@ -32,7 +32,6 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
     balance,
     paperBalance,
     accountList,
-    storedOAuthAccounts,
     switchAccount,
     trades,
     sessionProfit,
@@ -157,7 +156,6 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
             <span className="text-xs font-bold text-zinc-500 mr-1">Deriv Accounts:</span>
             {accountList.map((acct) => {
               const isCurrent = acct.loginid === activeLoginId;
-              const hasToken = storedOAuthAccounts.some((s) => s.loginid === acct.loginid);
               return (
                 <button
                   key={acct.loginid}
@@ -165,7 +163,7 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
                   onClick={async () => {
                     if (isCurrent) return;
                     const ok = await switchAccount(acct.loginid);
-                    if (!ok && !hasToken) onOpenConnect();
+                    if (!ok) onOpenConnect();
                   }}
                   className={`px-3 py-1.5 text-xs font-mono font-bold rounded-md border transition-colors whitespace-nowrap ${
                     isCurrent

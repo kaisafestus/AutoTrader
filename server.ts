@@ -14,18 +14,38 @@ const PORT = 3000;
 
 interface PkceEntry {
   codeVerifier: string;
-  clientId: string;
   redirectUri: string;
   createdAt: number;
 }
 
+interface LegacyAccountEntry {
+  loginid: string;
+  token: string;
+  currency: string;
+}
+
+interface SessionEntry {
+  accessToken?: string;
+  legacyAccounts?: LegacyAccountEntry[];
+  createdAt: number;
+}
+
+const SESSION_COOKIE_NAME = 'neotrades_sid';
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+
 // Short-lived in-memory PKCE verifier store keyed by OAuth state
 const pkceStore = new Map<string, PkceEntry>();
+// Server-side OAuth session store keyed by opaque HttpOnly cookie ID
+const sessionStore = new Map<string, SessionEntry>();
 
-function prunePkceStore() {
-  const cutoff = Date.now() - 15 * 60 * 1000;
+function pruneStores() {
+  const pkceCutoff = Date.now() - 15 * 60 * 1000;
   for (const [k, v] of pkceStore.entries()) {
-    if (v.createdAt < cutoff) pkceStore.delete(k);
+    if (v.createdAt < pkceCutoff) pkceStore.delete(k);
+  }
+  const sessionCutoff = Date.now() - SESSION_TTL_MS;
+  for (const [k, v] of sessionStore.entries()) {
+    if (v.createdAt < sessionCutoff) sessionStore.delete(k);
   }
 }
 
@@ -40,6 +60,110 @@ function base64Url(buf: Buffer): string {
 function getCallbackUrl(): string {
   const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
   return appUrl ? `${appUrl}/callback` : `http://localhost:${PORT}/callback`;
+}
+
+function parseCookies(req: express.Request): Record<string, string> {
+  const header = req.headers.cookie || '';
+  const out: Record<string, string> = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function isHttpsRequest(req: express.Request): boolean {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  return req.secure || forwardedProto.includes('https');
+}
+
+function setSessionCookie(req: express.Request, res: express.Response, sid: string) {
+  const base = `${SESSION_COOKIE_NAME}=${encodeURIComponent(sid)}; Path=/; Max-Age=86400; HttpOnly`;
+  if (isHttpsRequest(req)) {
+    res.setHeader('Set-Cookie', `${base}; Secure; SameSite=None; Partitioned`);
+  } else {
+    res.setHeader('Set-Cookie', `${base}; SameSite=Lax`);
+  }
+}
+
+function clearSessionCookie(req: express.Request, res: express.Response) {
+  const base = `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly`;
+  if (isHttpsRequest(req)) {
+    res.setHeader('Set-Cookie', `${base}; Secure; SameSite=None; Partitioned`);
+  } else {
+    res.setHeader('Set-Cookie', `${base}; SameSite=Lax`);
+  }
+}
+
+function getSessionFromReq(req: express.Request): { sid: string; session: SessionEntry } | null {
+  pruneStores();
+  const cookies = parseCookies(req);
+  const sid = cookies[SESSION_COOKIE_NAME];
+  if (!sid) return null;
+  const session = sessionStore.get(sid);
+  if (!session) return null;
+  return { sid, session };
+}
+
+function verifySameOrigin(req: express.Request): boolean {
+  const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.trim()) {
+    try {
+      const parsed = new URL(origin);
+      return parsed.host.toLowerCase() === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+  return req.headers['x-requested-with'] === 'NeoTrades';
+}
+
+function buildDerivOAuthUrl(): string {
+  pruneStores();
+  const isNumeric = /^\d+$/.test(DEFAULT_DERIV_APP_ID);
+
+  if (isNumeric) {
+    const params = new URLSearchParams({
+      app_id: DEFAULT_DERIV_APP_ID,
+      l: 'EN',
+      brand: 'deriv',
+    });
+    return `https://oauth.deriv.com/oauth2/authorize?${params.toString()}`;
+  }
+
+  const redirectUri = getCallbackUrl();
+  const state = crypto.randomBytes(16).toString('hex');
+  const codeVerifier = base64Url(crypto.randomBytes(48));
+  const codeChallenge = base64Url(crypto.createHash('sha256').update(codeVerifier).digest());
+
+  pkceStore.set(state, {
+    codeVerifier,
+    redirectUri,
+    createdAt: Date.now(),
+  });
+
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: DEFAULT_DERIV_APP_ID,
+    redirect_uri: redirectUri,
+    scope: 'trade',
+    state,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+  });
+
+  return `https://auth.deriv.com/oauth2/auth?${params.toString()}`;
 }
 
 async function fetchDerivOptionsAccounts(bearerToken: string, appId: string) {
@@ -64,153 +188,206 @@ async function fetchDerivOptionsAccounts(bearerToken: string, appId: string) {
 
 async function startServer() {
   const app = express();
-  app.use(express.json());
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '64kb' }));
 
-  // Health & config endpoint returning safe public Deriv OAuth configuration
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // Minimal public metadata (never exposes App IDs, scopes, markup, or callback URIs)
   app.get('/api/deriv/config', (_req, res) => {
-    const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
-    const callbackUrl = getCallbackUrl();
-
     res.json({
-      appName: 'DeriDesk',
-      appId: DEFAULT_DERIV_APP_ID,
-      publicTickAppId: '1089',
-      markupPct: 3,
-      scopes: ['Trade', 'Account management', 'Application insights', 'Payments'],
-      callbackUrl,
-      localCallbackUrl: 'http://localhost:5173/callback',
-      appUrl: appUrl || null,
+      appName: 'NeoTrades',
+      ready: true,
     });
   });
 
-  // Construct Deriv OAuth URL (OAuth 2.0 + PKCE for new alphanumeric developers.deriv.com apps,
-  // or legacy oauth.deriv.com for numeric app_ids)
-  app.get('/api/deriv/oauth-url', (req, res) => {
-    prunePkceStore();
-    const requestedAppId =
-      typeof req.query.app_id === 'string' && req.query.app_id.trim()
-        ? req.query.app_id.trim()
-        : DEFAULT_DERIV_APP_ID;
-    const mode = typeof req.query.mode === 'string' ? req.query.mode : 'auto';
-    const isNumeric = /^\d+$/.test(requestedAppId);
-    const useLegacy = mode === 'legacy' || (mode === 'auto' && isNumeric);
-
-    if (useLegacy) {
-      const params = new URLSearchParams({
-        app_id: requestedAppId,
-        l: 'EN',
-        brand: 'deriv',
-      });
-      res.json({
-        flow: 'legacy',
-        url: `https://oauth.deriv.com/oauth2/authorize?${params.toString()}`,
-        appId: requestedAppId,
-        redirectUri: getCallbackUrl(),
-      });
-      return;
-    }
-
-    // New Deriv Developer Portal OAuth 2.0 + PKCE (auth.deriv.com/oauth2/auth)
-    const redirectUri = getCallbackUrl();
-    const state = crypto.randomBytes(16).toString('hex');
-    const codeVerifier = base64Url(crypto.randomBytes(48));
-    const codeChallenge = base64Url(crypto.createHash('sha256').update(codeVerifier).digest());
-
-    pkceStore.set(state, {
-      codeVerifier,
-      clientId: requestedAppId,
-      redirectUri,
-      createdAt: Date.now(),
-    });
-
-    const requestedScope =
-      typeof req.query.scope === 'string' && req.query.scope.trim()
-        ? req.query.scope.trim()
-        : 'trade';
-
-    const params = new URLSearchParams({
-      response_type: 'code',
-      client_id: requestedAppId,
-      redirect_uri: redirectUri,
-      scope: requestedScope,
-      state,
-      code_challenge: codeChallenge,
-      code_challenge_method: 'S256',
-    });
-
-    res.json({
-      flow: 'pkce',
-      url: `https://auth.deriv.com/oauth2/auth?${params.toString()}`,
-      appId: requestedAppId,
-      redirectUri,
-    });
+  // Direct OAuth entry point: redirects user directly to Deriv login & authorization
+  app.get('/api/deriv/oauth-start', (_req, res) => {
+    const url = buildDerivOAuthUrl();
+    res.redirect(url);
   });
 
-  // Server-side proxy for Deriv Options API accounts list (supports pat_ and ory_at_ tokens without CORS issues)
-  app.post('/api/deriv/options/accounts', async (req, res) => {
-    const authHeader = req.headers.authorization || '';
-    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const appId =
-      typeof req.body?.appId === 'string' && req.body.appId.trim()
-        ? req.body.appId.trim()
-        : DEFAULT_DERIV_APP_ID;
-
-    if (!bearer) {
-      res.status(400).json({ error: 'Missing Authorization Bearer token.' });
-      return;
-    }
-
-    try {
-      const result = await fetchDerivOptionsAccounts(bearer, appId);
-      res.status(result.status).json(result.data);
-    } catch (err) {
-      res.status(502).json({
-        error: err instanceof Error ? err.message : 'Unable to reach api.derivws.com.',
-      });
-    }
+  app.get('/api/deriv/oauth-url', (_req, res) => {
+    res.json({ url: '/api/deriv/oauth-start' });
   });
 
-  // Server-side proxy to generate a short-lived WebSocket OTP for a specific Deriv Options account
-  app.post('/api/deriv/options/otp', async (req, res) => {
-    const authHeader = req.headers.authorization || '';
-    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : '';
-    const appId =
-      typeof req.body?.appId === 'string' && req.body.appId.trim()
-        ? req.body.appId.trim()
-        : DEFAULT_DERIV_APP_ID;
-
-    if (!bearer || !accountId) {
-      res.status(400).json({ error: 'Missing Bearer token or accountId.' });
+  // Retrieve safe account summaries for the current HttpOnly Deriv session
+  app.get('/api/deriv/session/accounts', async (req, res) => {
+    const found = getSessionFromReq(req);
+    if (!found) {
+      res.json({ authenticated: false, accounts: [] });
       return;
     }
 
-    try {
-      const response = await fetch(
-        `https://api.derivws.com/trading/v1/options/accounts/${encodeURIComponent(accountId)}/otp`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${bearer}`,
-            'Deriv-App-ID': appId,
-            Accept: 'application/json',
-          },
-          signal: AbortSignal.timeout(10000),
-        }
-      );
-      const text = await response.text();
-      let data: unknown = null;
+    if (found.session.accessToken) {
       try {
-        data = JSON.parse(text);
+        const result = await fetchDerivOptionsAccounts(found.session.accessToken, DEFAULT_DERIV_APP_ID);
+        if (!result.ok) {
+          if (result.status === 401 || result.status === 403) {
+            sessionStore.delete(found.sid);
+            clearSessionCookie(req, res);
+            res.json({ authenticated: false, accounts: [] });
+            return;
+          }
+          res.status(502).json({ error: 'Unable to load Deriv accounts.' });
+          return;
+        }
+        const payload = result.data as {
+          data?: Array<Record<string, unknown>>;
+          accounts?: Array<Record<string, unknown>>;
+        };
+        const rawList = Array.isArray(payload)
+          ? (payload as Array<Record<string, unknown>>)
+          : Array.isArray(payload?.data)
+          ? payload.data
+          : Array.isArray(payload?.accounts)
+          ? payload.accounts
+          : [];
+
+        const safeAccounts = rawList.map((a) => ({
+          account_id: String(a.account_id || a.loginid || ''),
+          currency: String(a.currency || 'USD'),
+          balance: Number(a.balance ?? 0),
+          account_type: typeof a.account_type === 'string' ? a.account_type : undefined,
+          group: typeof a.group === 'string' ? a.group : undefined,
+          is_virtual: a.is_virtual,
+        }));
+        res.json({ authenticated: true, mode: 'bearer', accounts: safeAccounts });
+        return;
       } catch {
-        data = { raw: text };
+        res.status(502).json({ error: 'Unable to reach Deriv account service.' });
+        return;
       }
-      res.status(response.status).json(data);
-    } catch (err) {
-      res.status(502).json({
-        error: err instanceof Error ? err.message : 'Unable to generate Deriv WebSocket OTP.',
-      });
     }
+
+    if (found.session.legacyAccounts && found.session.legacyAccounts.length > 0) {
+      const safeAccounts = found.session.legacyAccounts.map((a) => ({
+        account_id: a.loginid,
+        currency: a.currency,
+        is_virtual: a.loginid.toUpperCase().startsWith('VR'),
+      }));
+      res.json({ authenticated: true, mode: 'legacy', accounts: safeAccounts });
+      return;
+    }
+
+    res.json({ authenticated: false, accounts: [] });
+  });
+
+  // Exchange active server session for a short-lived WebSocket OTP for a chosen account
+  app.post('/api/deriv/session/otp', async (req, res) => {
+    if (!verifySameOrigin(req)) {
+      res.status(403).json({ error: 'Forbidden origin.' });
+      return;
+    }
+
+    const found = getSessionFromReq(req);
+    if (!found) {
+      res.status(401).json({ error: 'Session expired. Please connect your Deriv account again.' });
+      return;
+    }
+
+    const accountId = typeof req.body?.accountId === 'string' ? req.body.accountId.trim() : '';
+    if (!accountId || !/^[A-Za-z0-9_-]{2,40}$/.test(accountId)) {
+      res.status(400).json({ error: 'Invalid account identifier.' });
+      return;
+    }
+
+    if (found.session.accessToken) {
+      try {
+        const response = await fetch(
+          `https://api.derivws.com/trading/v1/options/accounts/${encodeURIComponent(accountId)}/otp`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${found.session.accessToken}`,
+              'Deriv-App-ID': DEFAULT_DERIV_APP_ID,
+              Accept: 'application/json',
+            },
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+        if (!response.ok) {
+          res.status(response.status).json({ error: 'Unable to open authenticated trading stream.' });
+          return;
+        }
+        const otpJson = (await response.json()) as {
+          data?: { otp?: string; url?: string };
+          otp?: string;
+          url?: string;
+        };
+        const otpVal = otpJson?.data?.otp || otpJson?.otp;
+        const otpUrl = otpJson?.data?.url || otpJson?.url || null;
+        res.json({ mode: 'otp', otp: otpVal || null, url: otpUrl });
+        return;
+      } catch {
+        res.status(502).json({ error: 'Unable to reach Deriv trading socket gateway.' });
+        return;
+      }
+    }
+
+    if (found.session.legacyAccounts) {
+      const matched =
+        found.session.legacyAccounts.find((a) => a.loginid === accountId) ||
+        found.session.legacyAccounts[0];
+      if (matched) {
+        res.json({ mode: 'legacy', token: matched.token });
+        return;
+      }
+    }
+
+    res.status(401).json({ error: 'No active Deriv authorization found.' });
+  });
+
+  // Store legacy hash-fragment callback accounts server-side inside HttpOnly session
+  app.post('/api/deriv/session/legacy', (req, res) => {
+    if (!verifySameOrigin(req)) {
+      res.status(403).json({ error: 'Forbidden origin.' });
+      return;
+    }
+    const rawAccounts = Array.isArray(req.body?.accounts) ? req.body.accounts : [];
+    const cleaned: LegacyAccountEntry[] = rawAccounts
+      .filter(
+        (a: unknown): a is LegacyAccountEntry =>
+          typeof a === 'object' &&
+          a !== null &&
+          typeof (a as LegacyAccountEntry).loginid === 'string' &&
+          typeof (a as LegacyAccountEntry).token === 'string'
+      )
+      .slice(0, 20)
+      .map((a: LegacyAccountEntry) => ({
+        loginid: a.loginid.trim(),
+        token: a.token.trim(),
+        currency: typeof a.currency === 'string' && a.currency.trim() ? a.currency.trim() : 'USD',
+      }))
+      .filter((a: LegacyAccountEntry) => a.loginid.length > 0 && a.token.length > 0);
+
+    if (cleaned.length === 0) {
+      res.status(400).json({ error: 'No accounts provided.' });
+      return;
+    }
+
+    const sid = crypto.randomBytes(32).toString('hex');
+    sessionStore.set(sid, { legacyAccounts: cleaned, createdAt: Date.now() });
+    setSessionCookie(req, res, sid);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/deriv/session/logout', (req, res) => {
+    if (!verifySameOrigin(req)) {
+      res.status(403).json({ error: 'Forbidden origin.' });
+      return;
+    }
+    const found = getSessionFromReq(req);
+    if (found) {
+      sessionStore.delete(found.sid);
+    }
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
   });
 
   // Live USD/KES exchange rate helper for M-PesaFX cashier estimates
@@ -412,21 +589,19 @@ async function startServer() {
     const state = typeof req.query.state === 'string' ? req.query.state : null;
 
     let accessToken: string | null = null;
-    let exchangedAppId: string = DEFAULT_DERIV_APP_ID;
 
-    // Perform PKCE token exchange if Deriv returned ?code=...
+    // Perform PKCE token exchange strictly on the server if Deriv returned ?code=...
     if (oauthCode && !oauthError) {
       const entry = state ? pkceStore.get(state) : undefined;
       if (state) pkceStore.delete(state);
 
       if (!entry) {
-        oauthError = 'OAuth session expired or state mismatch. Please click Sign in via Deriv again.';
+        oauthError = 'Authorization session expired. Please continue to Deriv again.';
       } else {
-        exchangedAppId = entry.clientId;
         try {
           const body = new URLSearchParams({
             grant_type: 'authorization_code',
-            client_id: entry.clientId,
+            client_id: DEFAULT_DERIV_APP_ID,
             code: oauthCode,
             code_verifier: entry.codeVerifier,
             redirect_uri: entry.redirectUri,
@@ -451,38 +626,39 @@ async function startServer() {
             oauthError =
               tokenJson.error_description ||
               tokenJson.error ||
-              `Deriv token exchange failed (HTTP ${tokenResp.status}).`;
+              'Deriv authorization could not be completed.';
           }
-        } catch (err) {
-          oauthError =
-            err instanceof Error ? err.message : 'Failed to exchange Deriv authorization code.';
+        } catch {
+          oauthError = 'Unable to complete Deriv authorization. Please try again.';
         }
       }
     }
 
+    // Store token solely inside server-side HttpOnly session cookie (never in browser localStorage)
+    let sessionReady = false;
+    if (!oauthError && accessToken) {
+      const sid = crypto.randomBytes(32).toString('hex');
+      sessionStore.set(sid, { accessToken, createdAt: Date.now() });
+      setSessionCookie(req, res, sid);
+      sessionReady = true;
+    } else if (!oauthError && legacyAccounts.length > 0) {
+      const sid = crypto.randomBytes(32).toString('hex');
+      sessionStore.set(sid, { legacyAccounts, createdAt: Date.now() });
+      setSessionCookie(req, res, sid);
+      sessionReady = true;
+    }
+
+    // Safe non-secret message only (zero tokens or client IDs exposed to callback HTML)
     const payload = oauthError
       ? { type: 'DERIV_OAUTH_ERROR', error: oauthError }
-      : accessToken
-      ? { type: 'DERIV_OAUTH_BEARER', accessToken, appId: exchangedAppId }
-      : { type: 'DERIV_OAUTH_SUCCESS', accounts: legacyAccounts };
+      : { type: 'DERIV_OAUTH_READY', ready: sessionReady };
 
     const safePayload = JSON.stringify(payload).replace(/</g, '\\u003c');
 
-    const titleText = oauthError
-      ? 'Authorization Failed'
-      : accessToken
-      ? 'DeriDesk Connected'
-      : legacyAccounts.length > 0
-      ? 'Deriv Connected'
-      : 'Completing Sign-In';
-
+    const titleText = oauthError ? 'Authorization Failed' : 'Connected to NeoTrades';
     const bodyText = oauthError
       ? oauthError
-      : accessToken
-      ? 'OAuth 2.0 PKCE token received. Returning to NeoTrades...'
-      : legacyAccounts.length > 0
-      ? `Received ${legacyAccounts.length} Deriv account(s). Returning to NeoTrades...`
-      : 'Finalizing authorization and returning to NeoTrades...';
+      : 'Authorization complete. Returning you to NeoTrades...';
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(`<!doctype html>
@@ -490,7 +666,7 @@ async function startServer() {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NeoTrades — Deriv Authorization</title>
+    <title>NeoTrades — Authorization</title>
     <style>
       body {
         margin: 0;
@@ -512,17 +688,27 @@ async function startServer() {
       }
       h1 { color: ${oauthError ? '#ef4444' : '#00c853'}; font-size: 20px; font-weight: 900; margin: 0 0 8px; }
       p { color: #a1b0a6; font-size: 14px; margin: 0; line-height: 1.5; }
+      a { display: inline-block; margin-top: 16px; color: #00c853; font-weight: 700; font-size: 13px; text-decoration: none; }
     </style>
   </head>
   <body>
     <div class="box">
       <h1>${titleText.replace(/</g, '&lt;')}</h1>
       <p>${bodyText.replace(/</g, '&lt;')}</p>
+      <a href="/">Return to NeoTrades</a>
     </div>
     <script>
       (function() {
         var payload = ${safePayload};
-        if (payload.type === 'DERIV_OAUTH_SUCCESS' && (!payload.accounts || payload.accounts.length === 0) && window.location.hash) {
+        function finish() {
+          if (window.opener) {
+            window.opener.postMessage(payload, window.location.origin);
+            setTimeout(function() { window.close(); }, ${oauthError ? '2000' : '400'});
+          } else if (payload.type === 'DERIV_OAUTH_READY') {
+            window.location.replace('/');
+          }
+        }
+        if (payload.type === 'DERIV_OAUTH_READY' && !payload.ready && window.location.hash) {
           var hp = new URLSearchParams(window.location.hash.replace(/^#/, ''));
           var hashAccounts = [];
           for (var i = 1; i <= 20; i++) {
@@ -532,24 +718,18 @@ async function startServer() {
             if (a && t) hashAccounts.push({ loginid: a, token: t, currency: c });
           }
           if (hashAccounts.length > 0) {
-            payload.accounts = hashAccounts;
+            fetch('/api/deriv/session/legacy', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'NeoTrades' },
+              body: JSON.stringify({ accounts: hashAccounts })
+            })
+              .then(function(r) { payload.ready = r.ok; finish(); })
+              .catch(function() { finish(); });
+            return;
           }
         }
-        try {
-          if (payload.type === 'DERIV_OAUTH_BEARER' && payload.accessToken) {
-            localStorage.setItem('neotrades_active_token', payload.accessToken);
-          } else if (payload.type === 'DERIV_OAUTH_SUCCESS' && payload.accounts && payload.accounts.length > 0) {
-            localStorage.setItem('neotrades_oauth_accounts', JSON.stringify(payload.accounts));
-            localStorage.setItem('neotrades_active_token', payload.accounts[0].token);
-          }
-        } catch (e) {}
-
-        if (window.opener) {
-          window.opener.postMessage(payload, '*');
-          setTimeout(function() { window.close(); }, ${oauthError ? '2400' : '600'});
-        } else {
-          window.location.href = '/';
-        }
+        finish();
       })();
     </script>
   </body>
