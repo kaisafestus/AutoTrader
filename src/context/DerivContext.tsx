@@ -1166,8 +1166,27 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [loadSessionAccounts]
   );
 
+  // Reset authorizing spinner if mobile browser restores page from bfcache (e.g., user taps Back during Deriv login)
+  useEffect(() => {
+    const handlePageShow = (ev: PageTransitionEvent) => {
+      if (ev.persisted) {
+        setIsAuthorizing(false);
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
   const openOAuthLogin = useCallback(() => {
     setAuthError(null);
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setAuthError('You appear to be offline. Reconnect to the internet and try again.');
+      return;
+    }
+
+    setIsAuthorizing(true);
+
     let inIframe = false;
     try {
       inIframe = window.self !== window.top;
@@ -1178,45 +1197,87 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (inIframe) {
       const popup = window.open('about:blank', 'deriv_oauth_popup', 'width=560,height=720');
       if (!popup) {
+        setIsAuthorizing(false);
         setAuthError(
           'Popup was blocked by your browser. Allow popups for this site and click Continue to Deriv again.'
         );
         return;
       }
 
-      fetch('/api/deriv/oauth-url', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error('OAuth URL request failed'))))
-        .then((data: { url?: string }) => {
-          if (data?.url && data.url.startsWith('https://')) {
-            popup.location.href = data.url;
-          } else {
-            popup.close();
-            setAuthError('Unable to start Deriv sign-in. Please try again.');
+      fetch('/api/deriv/oauth-url', { cache: 'no-store', credentials: 'include' })
+        .then(async (r) => {
+          if (r.status === 404) {
+            try {
+              popup.close();
+            } catch {
+              // ignore
+            }
+            setIsAuthorizing(false);
+            setAuthError(
+              'Sign-in service is unavailable on this static preview. Open the live app URL to connect your Deriv account.'
+            );
+            return;
           }
+          const ct = (r.headers.get('content-type') || '').toLowerCase();
+          if (r.ok && ct.includes('application/json')) {
+            const data = (await r.json()) as { url?: string };
+            if (data?.url && data.url.startsWith('https://')) {
+              popup.location.href = data.url;
+              setIsAuthorizing(false);
+              return;
+            }
+          }
+          // Proxy redirect (/ __cookie_check.html) or non-JSON response: let top-level popup navigate directly
+          popup.location.href = '/api/deriv/oauth-start';
+          setIsAuthorizing(false);
         })
         .catch(() => {
+          // CORS redirect or transient fetch block inside iframe: top-level popup navigation handles it natively
           try {
-            popup.close();
+            popup.location.href = '/api/deriv/oauth-start';
+            setIsAuthorizing(false);
           } catch {
-            // ignore
+            try {
+              popup.close();
+            } catch {
+              // ignore
+            }
+            setIsAuthorizing(false);
+            setAuthError('Unable to reach authentication server. Please try again.');
           }
-          setAuthError('Unable to reach authentication server. Please try again.');
         });
       return;
     }
 
-    // Mobile browser / standalone PWA: fetch direct Deriv OAuth URL and navigate straight there
-    fetch('/api/deriv/oauth-url', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('OAuth URL request failed'))))
-      .then((data: { url?: string }) => {
-        if (data?.url && data.url.startsWith('https://')) {
-          window.location.assign(data.url);
-        } else {
-          setAuthError('Unable to start Deriv sign-in. Please try again.');
+    // Mobile browser / standalone PWA: fetch direct Deriv OAuth URL with credentials and safe navigation fallback
+    fetch('/api/deriv/oauth-url', { cache: 'no-store', credentials: 'include' })
+      .then(async (r) => {
+        if (r.status === 404) {
+          setIsAuthorizing(false);
+          setAuthError(
+            'Sign-in service is unavailable on this static preview. Open the live app URL to connect your Deriv account.'
+          );
+          return;
         }
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (r.ok && ct.includes('application/json')) {
+          const data = (await r.json()) as { url?: string };
+          if (data?.url && data.url.startsWith('https://')) {
+            window.location.assign(data.url);
+            return;
+          }
+        }
+        // Proxy HTML redirect (e.g. /__cookie_check.html) or upstream gateway check: full-page navigation resolves it
+        window.location.assign('/api/deriv/oauth-start');
       })
       .catch(() => {
-        setAuthError('Unable to reach authentication server. Please try again.');
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setIsAuthorizing(false);
+          setAuthError('You appear to be offline. Reconnect to the internet and try again.');
+          return;
+        }
+        // Fallback for CORS proxy redirects on fetch() — full-page navigation handles auth proxy redirects cleanly
+        window.location.assign('/api/deriv/oauth-start');
       });
   }, []);
 

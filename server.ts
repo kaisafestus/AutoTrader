@@ -10,7 +10,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const DEFAULT_DERIV_APP_ID = process.env.DERIV_APP_ID || '358oHW6rUJU5INrTucH9g';
-const PORT = 3000;
+const IS_PROD =
+  process.env.NODE_ENV === 'production' || process.env.npm_lifecycle_event === 'start';
+const PORT = IS_PROD && process.env.PORT ? Number(process.env.PORT) : 3000;
 
 interface PkceEntry {
   codeVerifier: string;
@@ -102,7 +104,7 @@ function isHttpsRequest(req: express.Request): boolean {
 function setSessionCookie(req: express.Request, res: express.Response, sid: string) {
   const base = `${SESSION_COOKIE_NAME}=${encodeURIComponent(sid)}; Path=/; Max-Age=86400; HttpOnly`;
   if (isHttpsRequest(req)) {
-    res.setHeader('Set-Cookie', `${base}; Secure; SameSite=None; Partitioned`);
+    res.setHeader('Set-Cookie', `${base}; Secure; SameSite=None`);
   } else {
     res.setHeader('Set-Cookie', `${base}; SameSite=Lax`);
   }
@@ -111,7 +113,7 @@ function setSessionCookie(req: express.Request, res: express.Response, sid: stri
 function clearSessionCookie(req: express.Request, res: express.Response) {
   const base = `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly`;
   if (isHttpsRequest(req)) {
-    res.setHeader('Set-Cookie', `${base}; Secure; SameSite=None; Partitioned`);
+    res.setHeader('Set-Cookie', `${base}; Secure; SameSite=None`);
   } else {
     res.setHeader('Set-Cookie', `${base}; SameSite=Lax`);
   }
@@ -784,7 +786,7 @@ async function startServer() {
   });
 
   // Vite dev middleware or static dist serving
-  if (process.env.NODE_ENV !== 'production') {
+  if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
