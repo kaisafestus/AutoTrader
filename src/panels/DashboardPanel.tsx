@@ -10,7 +10,7 @@ import type { NavTab, OverUnderMode } from '../types/deriv';
 interface DashboardPanelProps {
   selectedSymbol: string;
   onSelectSymbol: (symbol: string) => void;
-  onNavigate: (tab: NavTab, opts?: { symbol?: string; evenOddSide?: 'even' | 'odd'; overUnderMode?: OverUnderMode }) => void;
+  onNavigate: (tab: NavTab, opts?: { symbol?: string; evenOddSide?: 'even' | 'odd' | 'switch'; overUnderMode?: OverUnderMode }) => void;
   onOpenCashier: (mode: 'deposit' | 'withdraw') => void;
   onOpenConnect: () => void;
 }
@@ -65,6 +65,8 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
   const handleOpenSignal = (sig: (typeof signals)[number]) => {
     if (sig.strategyKey === 'even' || sig.strategyKey === 'odd') {
       onNavigate('even-odd', { symbol: sig.symbol, evenOddSide: sig.strategyKey });
+    } else if (sig.strategyKey === 'evn-switch') {
+      onNavigate('even-odd', { symbol: sig.symbol, evenOddSide: 'switch' });
     } else if (sig.strategyKey === 'auto-trader') {
       onNavigate('auto-trader', { symbol: sig.symbol });
     } else {

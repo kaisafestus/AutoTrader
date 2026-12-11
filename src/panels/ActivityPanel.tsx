@@ -18,11 +18,68 @@ export const ActivityPanel: React.FC = () => {
 
   const [tab, setTab] = useState<ActivityTab>('session');
   const [actionFilter, setActionFilter] = useState<string>('all');
+  const [modeFilter, setModeFilter] = useState<'all' | 'live' | 'demo' | 'paper'>('all');
   const [search, setSearch] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const modeScopedTrades = useMemo(() => {
+    if (modeFilter === 'all') return trades;
+    return trades.filter((t) => t.mode === modeFilter);
+  }, [trades, modeFilter]);
+
+  const profitabilityStats = useMemo(() => {
+    let won = 0;
+    let lost = 0;
+    let open = 0;
+    let staked = 0;
+    let payout = 0;
+    let netProfit = 0;
+
+    const bySource = new Map<
+      string,
+      { source: string; won: number; lost: number; open: number; staked: number; profit: number }
+    >();
+
+    for (const t of modeScopedTrades) {
+      if (t.status === 'error') continue;
+      let bucket = bySource.get(t.source);
+      if (!bucket) {
+        bucket = { source: t.source, won: 0, lost: 0, open: 0, staked: 0, profit: 0 };
+        bySource.set(t.source, bucket);
+      }
+
+      if (t.status === 'won') {
+        won++;
+        staked += t.stake;
+        payout += t.payout;
+        netProfit += t.profit;
+        bucket.won++;
+        bucket.staked += t.stake;
+        bucket.profit += t.profit;
+      } else if (t.status === 'lost') {
+        lost++;
+        staked += t.stake;
+        netProfit += t.profit;
+        bucket.lost++;
+        bucket.staked += t.stake;
+        bucket.profit += t.profit;
+      } else if (t.status === 'open') {
+        open++;
+        bucket.open++;
+      }
+    }
+
+    const settled = won + lost;
+    const winRate = settled > 0 ? (won / settled) * 100 : 0;
+    const roi = staked > 0 ? (netProfit / staked) * 100 : 0;
+    const strategies = Array.from(bySource.values()).sort((a, b) => b.won + b.lost - (a.won + a.lost));
+
+    return { won, lost, open, settled, staked, payout, netProfit, winRate, roi, strategies };
+  }, [modeScopedTrades]);
 
   const filteredSession = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return trades.filter((t) => {
+    return modeScopedTrades.filter((t) => {
       if (actionFilter !== 'all' && t.status !== actionFilter) return false;
       if (
         q &&
@@ -35,7 +92,7 @@ export const ActivityPanel: React.FC = () => {
       }
       return true;
     });
-  }, [trades, actionFilter, search]);
+  }, [modeScopedTrades, actionFilter, search]);
 
   const filteredStatement = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -136,11 +193,11 @@ export const ActivityPanel: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Toolbar matching Deriv Reports (Session / Statement / Profit Table) */}
+      {/* Toolbar matching Deriv Reports (Saved History / Statement / Profit Table) */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3.5">
         <div className="flex flex-wrap items-center gap-1 bg-[#050706] border border-[#1A241E] rounded-md p-1">
           {[
-            { key: 'session' as const, label: `Open & Session (${trades.length})` },
+            { key: 'session' as const, label: `Saved History (${trades.length})` },
             { key: 'statement' as const, label: `Statement (${statementTxs.length})` },
             { key: 'profit' as const, label: `Profit Table (${profitTable.length})` },
           ].map((item) => (
@@ -150,6 +207,7 @@ export const ActivityPanel: React.FC = () => {
               onClick={() => {
                 setTab(item.key);
                 setActionFilter('all');
+                setConfirmClear(false);
               }}
               className={`px-3 py-1.5 text-xs font-black rounded-sm whitespace-nowrap transition-colors ${
                 tab === item.key
@@ -163,7 +221,21 @@ export const ActivityPanel: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 sm:w-48">
+          {tab === 'session' && (
+            <select
+              value={modeFilter}
+              onChange={(e) => setModeFilter(e.target.value as 'all' | 'live' | 'demo' | 'paper')}
+              className="bg-[#050706] border border-[#1E2A22] rounded-md px-2.5 py-1.5 text-xs font-bold text-zinc-200 focus:outline-none focus:border-[#00C853]"
+              aria-label="Filter by account mode"
+            >
+              <option value="all">All Modes</option>
+              <option value="live">Live Only</option>
+              <option value="demo">Demo Only</option>
+              <option value="paper">Paper Only</option>
+            </select>
+          )}
+
+          <div className="relative flex-1 sm:w-44">
             <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -179,7 +251,7 @@ export const ActivityPanel: React.FC = () => {
             onChange={(e) => setActionFilter(e.target.value)}
             className="bg-[#050706] border border-[#1E2A22] rounded-md px-2.5 py-1.5 text-xs font-bold text-zinc-200 focus:outline-none focus:border-[#00C853]"
           >
-            <option value="all">All</option>
+            <option value="all">All Status</option>
             {tab === 'statement' ? (
               <>
                 <option value="buy">Buy</option>
@@ -217,17 +289,165 @@ export const ActivityPanel: React.FC = () => {
           </button>
 
           {tab === 'session' && trades.length > 0 && (
-            <button
-              type="button"
-              onClick={clearSessionTrades}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#1F1010] hover:bg-[#2C1515] border border-[#442222] text-xs font-black text-[#FCA5A5] rounded-md"
-              aria-label="Clear session trades"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            confirmClear ? (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearSessionTrades();
+                    setConfirmClear(false);
+                  }}
+                  className="px-2.5 py-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-black text-white rounded-md"
+                >
+                  Confirm Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="px-2 py-1.5 bg-[#121D16] border border-[#24362A] text-xs font-black text-zinc-300 rounded-md"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#1F1010] hover:bg-[#2C1515] border border-[#442222] text-xs font-black text-[#FCA5A5] rounded-md"
+                aria-label="Clear saved trade history"
+                title="Clear saved trade history"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )
           )}
         </div>
       </div>
+
+      {/* Persistent Profitability Overview & Per-Strategy Breakdown */}
+      {tab === 'session' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4">
+              <p className="text-[11px] font-bold text-zinc-400">No. of Runs (Saved)</p>
+              <p className="text-2xl font-black font-mono tabular-nums text-white mt-1">
+                {profitabilityStats.settled}
+                {profitabilityStats.open > 0 && (
+                  <span className="ml-1.5 text-xs text-[#FACC15]">+{profitabilityStats.open} open</span>
+                )}
+              </p>
+              <p className="text-[11px] font-mono text-zinc-500 mt-1">
+                <span className="text-[#00C853]">{profitabilityStats.won} won</span> ·{' '}
+                <span className="text-[#EF4444]">{profitabilityStats.lost} lost</span>
+              </p>
+            </div>
+
+            <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4">
+              <p className="text-[11px] font-bold text-zinc-400">Win Rate</p>
+              <p className="text-2xl font-black font-mono tabular-nums text-white mt-1">
+                {profitabilityStats.winRate.toFixed(1)}%
+              </p>
+              <p className="text-[11px] font-mono text-zinc-500 mt-1">
+                Auto-saved in browser (up to 2,000)
+              </p>
+            </div>
+
+            <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4">
+              <p className="text-[11px] font-bold text-zinc-400">Total Staked</p>
+              <p className="text-2xl font-black font-mono tabular-nums text-white mt-1">
+                ${profitabilityStats.staked.toFixed(2)}
+              </p>
+              <p className="text-[11px] font-mono text-zinc-500 mt-1">
+                Payout: ${profitabilityStats.payout.toFixed(2)}
+              </p>
+            </div>
+
+            <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4">
+              <p className="text-[11px] font-bold text-zinc-400">Net Profit / Loss</p>
+              <p
+                className={`text-2xl font-black font-mono tabular-nums mt-1 ${
+                  profitabilityStats.netProfit > 0
+                    ? 'text-[#00C853]'
+                    : profitabilityStats.netProfit < 0
+                    ? 'text-[#EF4444]'
+                    : 'text-white'
+                }`}
+              >
+                {profitabilityStats.netProfit >= 0 ? '+' : ''}${profitabilityStats.netProfit.toFixed(2)}
+              </p>
+              <p className="text-[11px] font-mono text-zinc-500 mt-1">
+                ROI: {profitabilityStats.roi >= 0 ? '+' : ''}
+                {profitabilityStats.roi.toFixed(2)}%
+              </p>
+            </div>
+          </div>
+
+          {profitabilityStats.strategies.length > 0 && (
+            <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
+              <div className="px-4 py-3 border-b border-[#1A241E] flex items-center justify-between">
+                <h3 className="text-xs font-black text-white">Profitability by Strategy</h3>
+                <span className="text-[11px] font-mono text-zinc-500 uppercase">
+                  {modeFilter === 'all' ? 'All modes' : `${modeFilter} only`}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">
+                    <tr>
+                      <th className="py-2.5 px-4 font-black">Strategy</th>
+                      <th className="py-2.5 px-3 font-black text-right">Runs</th>
+                      <th className="py-2.5 px-3 font-black text-right">Won</th>
+                      <th className="py-2.5 px-3 font-black text-right">Lost</th>
+                      <th className="py-2.5 px-3 font-black text-right">Win Rate</th>
+                      <th className="py-2.5 px-3 font-black text-right">Staked</th>
+                      <th className="py-2.5 px-3 font-black text-right">ROI</th>
+                      <th className="py-2.5 px-4 font-black text-right">Net P&L</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#17201A] font-mono tabular-nums">
+                    {profitabilityStats.strategies.map((s) => {
+                      const runs = s.won + s.lost;
+                      const wr = runs > 0 ? (s.won / runs) * 100 : 0;
+                      const roi = s.staked > 0 ? (s.profit / s.staked) * 100 : 0;
+                      return (
+                        <tr key={s.source} className="hover:bg-[#101813]">
+                          <td className="py-2.5 px-4 font-sans font-black text-white">{s.source}</td>
+                          <td className="py-2.5 px-3 text-right text-zinc-300">{runs}</td>
+                          <td className="py-2.5 px-3 text-right text-[#00C853]">{s.won}</td>
+                          <td className="py-2.5 px-3 text-right text-[#EF4444]">{s.lost}</td>
+                          <td className="py-2.5 px-3 text-right text-zinc-200">{wr.toFixed(1)}%</td>
+                          <td className="py-2.5 px-3 text-right text-zinc-300">
+                            ${s.staked.toFixed(2)}
+                          </td>
+                          <td
+                            className={`py-2.5 px-3 text-right font-bold ${
+                              roi > 0 ? 'text-[#00C853]' : roi < 0 ? 'text-[#EF4444]' : 'text-zinc-400'
+                            }`}
+                          >
+                            {roi >= 0 ? '+' : ''}
+                            {roi.toFixed(1)}%
+                          </td>
+                          <td
+                            className={`py-2.5 px-4 text-right font-black ${
+                              s.profit > 0
+                                ? 'text-[#00C853]'
+                                : s.profit < 0
+                                ? 'text-[#EF4444]'
+                                : 'text-white'
+                            }`}
+                          >
+                            {s.profit >= 0 ? '+' : ''}${s.profit.toFixed(2)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Table Surface */}
       <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
@@ -236,7 +456,7 @@ export const ActivityPanel: React.FC = () => {
             <table className="w-full text-left text-xs">
               <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">
                 <tr>
-                  <th className="py-3 px-4 font-black">Time</th>
+                  <th className="py-3 px-4 font-black">Date & Time</th>
                   <th className="py-3 px-4 font-black">Ref ID</th>
                   <th className="py-3 px-4 font-black">Market</th>
                   <th className="py-3 px-4 font-black">Source</th>
@@ -252,14 +472,14 @@ export const ActivityPanel: React.FC = () => {
                 {filteredSession.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="py-10 text-center text-sm text-zinc-500 font-sans">
-                      No session trades recorded yet.
+                      No saved trades recorded yet. Trades auto-save here across refreshes.
                     </td>
                   </tr>
                 ) : (
                   filteredSession.map((t) => (
                     <tr key={t.id} className="hover:bg-[#101813]">
                       <td className="py-2.5 px-4 text-zinc-400 whitespace-nowrap">
-                        {new Date(t.timestamp).toLocaleTimeString()}
+                        {new Date(t.timestamp).toLocaleString()}
                       </td>
                       <td className="py-2.5 px-4 text-zinc-300 whitespace-nowrap">
                         {t.contractId || t.id.slice(0, 10)}

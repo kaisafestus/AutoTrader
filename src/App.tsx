@@ -24,6 +24,8 @@ import { ProfilePanel } from './panels/ProfilePanel';
 import { CashierModal } from './components/CashierModal';
 import { ConnectModal } from './components/ConnectModal';
 import { ActivityDrawer } from './components/ActivityDrawer';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import type { NavTab, OverUnderMode } from './types/deriv';
 
 const NAV_ITEMS: Array<{
@@ -50,11 +52,12 @@ const NeoTradesShell: React.FC = () => {
     activeCurrency,
     balance,
     paperBalance,
+    serverConfig,
   } = useDeriv();
 
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [selectedSymbol, setSelectedSymbol] = useState<string>('1HZ10V');
-  const [evenOddSide, setEvenOddSide] = useState<'even' | 'odd'>('even');
+  const [evenOddSide, setEvenOddSide] = useState<'even' | 'odd' | 'switch'>('even');
   const [overUnderMode, setOverUnderMode] = useState<OverUnderMode>('over1');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -65,7 +68,7 @@ const NeoTradesShell: React.FC = () => {
 
   const handleNavigate = (
     tab: NavTab,
-    opts?: { symbol?: string; evenOddSide?: 'even' | 'odd'; overUnderMode?: OverUnderMode }
+    opts?: { symbol?: string; evenOddSide?: 'even' | 'odd' | 'switch'; overUnderMode?: OverUnderMode }
   ) => {
     if (opts?.symbol) setSelectedSymbol(opts.symbol);
     if (opts?.evenOddSide) setEvenOddSide(opts.evenOddSide);
@@ -244,6 +247,8 @@ const NeoTradesShell: React.FC = () => {
               </p>
             </button>
 
+            <PWAInstallButton hostedUrl={serverConfig.appUrl || undefined} />
+
             {/* Deriv-style Activity Drawer Button */}
             <button
               type="button"
@@ -322,6 +327,7 @@ const NeoTradesShell: React.FC = () => {
         onClose={() => setCashierOpen(false)}
       />
       <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
+      <OfflineIndicator />
     </div>
   );
 };

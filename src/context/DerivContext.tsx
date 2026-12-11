@@ -39,6 +39,9 @@ const SETTINGS_STORAGE_KEY = 'neotrades_settings_v1';
 const OAUTH_ACCOUNTS_KEY = 'neotrades_oauth_accounts';
 const ACTIVE_TOKEN_KEY = 'neotrades_active_token';
 const CASHIER_HISTORY_KEY = 'neotrades_cashier_history_v1';
+const TRADES_STORAGE_KEY = 'neotrades_trade_history_v1';
+const PAPER_BALANCE_STORAGE_KEY = 'neotrades_paper_balance_v1';
+const MAX_SAVED_TRADES = 2000;
 
 export type WsStatus = 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -195,6 +198,34 @@ function loadCashierHistory(): CashierRecord[] {
   }
 }
 
+function loadSavedTrades(): ExecutedTrade[] {
+  try {
+    const raw = localStorage.getItem(TRADES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return (parsed as ExecutedTrade[]).slice(0, MAX_SAVED_TRADES).map((t) =>
+      t.status === 'open' && now - t.timestamp > 60000
+        ? { ...t, status: 'error', errorMessage: 'Session closed before settlement.' }
+        : t
+    );
+  } catch {
+    return [];
+  }
+}
+
+function loadPaperBalance(): number {
+  try {
+    const raw = localStorage.getItem(PAPER_BALANCE_STORAGE_KEY);
+    if (!raw) return 10000;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 10000;
+  } catch {
+    return 10000;
+  }
+}
+
 function playBeep(win: boolean) {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -248,12 +279,12 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [activeCurrency, setActiveCurrency] = useState<string>('USD');
   const [isVirtual, setIsVirtual] = useState<boolean>(true);
   const [balance, setBalance] = useState<number>(0);
-  const [paperBalance, setPaperBalance] = useState<number>(10000);
+  const [paperBalance, setPaperBalance] = useState<number>(loadPaperBalance);
   const [accountList, setAccountList] = useState<DerivAccountSummary[]>([]);
   const [profileSettings, setProfileSettings] = useState<DerivProfileSettings | null>(null);
   const [accountStatus, setAccountStatus] = useState<DerivAccountStatus | null>(null);
 
-  const [trades, setTrades] = useState<ExecutedTrade[]>([]);
+  const [trades, setTrades] = useState<ExecutedTrade[]>(loadSavedTrades);
   const [statementTxs, setStatementTxs] = useState<DerivStatementTx[]>([]);
   const [profitTable, setProfitTable] = useState<DerivProfitRow[]>([]);
   const [paymentAgents, setPaymentAgents] = useState<
@@ -312,6 +343,27 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
+  // Persist trading history automatically so profitability metrics survive refreshes
+  useEffect(() => {
+    try {
+      localStorage.setItem(TRADES_STORAGE_KEY, JSON.stringify(trades.slice(0, MAX_SAVED_TRADES)));
+    } catch {
+      try {
+        localStorage.setItem(TRADES_STORAGE_KEY, JSON.stringify(trades.slice(0, 500)));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, [trades]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PAPER_BALANCE_STORAGE_KEY, String(paperBalance));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [paperBalance]);
+
   const updateSettings = useCallback((partial: Partial<BotSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...partial };
@@ -363,8 +415,8 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const getActiveCommandWs = useCallback((): WebSocket | null => {
-    if (authWsRef.current && authWsRef.current.readyState === WebSocket.OPEN) {
-      return authWsRef.current;
+    if (authWsRef.current) {
+      return authWsRef.current.readyState === WebSocket.OPEN ? authWsRef.current : null;
     }
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       return wsRef.current;
@@ -436,7 +488,7 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const refreshAccountReports = useCallback(() => {
-    const ws = wsRef.current;
+    const ws = getActiveCommandWs();
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
     sendRequest({ statement: 1, description: 1, limit: 50 })
@@ -991,7 +1043,48 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const syncTickCount = (prevLive?.tickCount ?? 0) + 1;
         liveDigitsRef.current[symbol] = { digits: syncDigits, tickCount: syncTickCount };
 
-        // Fire synchronous low-latency tick listeners BEFORE React schedules a render
+        // 1) Settle any EXISTING Paper Mode contracts on this incoming tick FIRST
+        // so trades opened synchronously by this tick settle on the NEXT tick, not the current one.
+        if (paperWatchersRef.current.length > 0) {
+          const stillOpen: typeof paperWatchersRef.current = [];
+          for (const watcher of paperWatchersRef.current) {
+            if (watcher.symbol !== symbol) {
+              stillOpen.push(watcher);
+              continue;
+            }
+            watcher.ticksRemaining -= 1;
+            if (watcher.ticksRemaining <= 0) {
+              const won = didPaperContractWin(watcher.contractType, lastDigit, watcher.barrier);
+              const mult = estimatePaperPayoutMultiplier(watcher.contractType, watcher.barrier);
+              const payout = won ? Number((watcher.stake * mult).toFixed(2)) : 0;
+              const profit = won ? Number((payout - watcher.stake).toFixed(2)) : -watcher.stake;
+
+              setPaperBalance((b) => Number((b + payout).toFixed(2)));
+              if (soundRef.current) playBeep(won);
+
+              setTrades((prev) =>
+                prev.map((tr) => {
+                  if (tr.id !== watcher.tradeId) return tr;
+                  const nextTr: ExecutedTrade = {
+                    ...tr,
+                    status: won ? 'won' : 'lost',
+                    payout,
+                    profit,
+                    exitDigit: lastDigit,
+                    exitSpot: formattedQuote,
+                  };
+                  watcher.resolve(nextTr);
+                  return nextTr;
+                })
+              );
+            } else {
+              stillOpen.push(watcher);
+            }
+          }
+          paperWatchersRef.current = stillOpen;
+        }
+
+        // 2) Fire synchronous low-latency tick listeners BEFORE React schedules a render
         if (tickListenersRef.current.size > 0) {
           const tickEvent: LiveTickEvent = {
             symbol,
@@ -1032,46 +1125,6 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             },
           };
         });
-
-        // Advance any open Paper Mode contracts watching this symbol
-        if (paperWatchersRef.current.length > 0) {
-          const stillOpen: typeof paperWatchersRef.current = [];
-          for (const watcher of paperWatchersRef.current) {
-            if (watcher.symbol !== symbol) {
-              stillOpen.push(watcher);
-              continue;
-            }
-            watcher.ticksRemaining -= 1;
-            if (watcher.ticksRemaining <= 0) {
-              const won = didPaperContractWin(watcher.contractType, lastDigit, watcher.barrier);
-              const mult = estimatePaperPayoutMultiplier(watcher.contractType, watcher.barrier);
-              const payout = won ? Number((watcher.stake * mult).toFixed(2)) : 0;
-              const profit = won ? Number((payout - watcher.stake).toFixed(2)) : -watcher.stake;
-
-              setPaperBalance((b) => Number((b + payout).toFixed(2)));
-              if (soundRef.current) playBeep(won);
-
-              setTrades((prev) =>
-                prev.map((tr) => {
-                  if (tr.id !== watcher.tradeId) return tr;
-                  const nextTr: ExecutedTrade = {
-                    ...tr,
-                    status: won ? 'won' : 'lost',
-                    payout,
-                    profit,
-                    exitDigit: lastDigit,
-                    exitSpot: formattedQuote,
-                  };
-                  watcher.resolve(nextTr);
-                  return nextTr;
-                })
-              );
-            } else {
-              stillOpen.push(watcher);
-            }
-          }
-          paperWatchersRef.current = stillOpen;
-        }
         return;
       }
 
@@ -1372,9 +1425,8 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const stake = Math.max(0.35, Number(req.stake.toFixed(2)));
       const duration = Math.max(1, Math.min(10, Math.round(req.duration)));
 
-      // LIVE / DEMO authorized Deriv WebSocket execution (prefers authenticated OTP WS when active)
-      const cmdWs = getActiveCommandWs();
-      if (isAuthorized && cmdWs) {
+      // LIVE / DEMO authorized Deriv WebSocket execution (waits for authenticated OTP WS if connecting)
+      if (isAuthorized) {
         const baseTrade: ExecutedTrade = {
           id: tradeId,
           symbol: req.symbol,
@@ -1391,9 +1443,10 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           source: req.source,
           mode: isVirtual ? 'demo' : 'live',
         };
-        setTrades((prev) => [baseTrade, ...prev].slice(0, 200));
+        setTrades((prev) => [baseTrade, ...prev].slice(0, MAX_SAVED_TRADES));
 
         try {
+          const cmdWs = getActiveCommandWs() || (await waitForWsOpen(7000));
           const isNewOptionsWs = cmdWs.url.includes('api.derivws.com');
           const symbolField = isNewOptionsWs ? 'underlying_symbol' : 'symbol';
 
@@ -1551,7 +1604,7 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
 
       setPaperBalance((b) => Number(Math.max(0, b - stake).toFixed(2)));
-      setTrades((prev) => [paperTrade, ...prev].slice(0, 200));
+      setTrades((prev) => [paperTrade, ...prev].slice(0, MAX_SAVED_TRADES));
       req.onBuyConfirmed?.();
 
       return await new Promise<ExecutedTrade>((resolve) => {
@@ -1566,11 +1619,16 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
       });
     },
-    [isAuthorized, isVirtual, activeCurrency, sendRequest, getActiveCommandWs]
+    [isAuthorized, isVirtual, activeCurrency, sendRequest, getActiveCommandWs, waitForWsOpen]
   );
 
   const clearSessionTrades = useCallback(() => {
     setTrades([]);
+    try {
+      localStorage.removeItem(TRADES_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
   }, []);
 
   const resetPaperBalance = useCallback(() => {

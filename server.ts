@@ -558,6 +558,34 @@ async function startServer() {
 
   app.get(['/callback', '/callback/', '/auth/callback', '/auth/callback/'], handleDerivCallback);
 
+  // Android Trusted Web Activity (TWA) Digital Asset Links for hosted .apk builds
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const packageName = (process.env.ANDROID_PACKAGE_NAME || '').trim();
+    const fingerprints = (process.env.ANDROID_SHA256_FINGERPRINT || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-cache');
+
+    if (!packageName || fingerprints.length === 0) {
+      res.json([]);
+      return;
+    }
+
+    res.json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: packageName,
+          sha256_cert_fingerprints: fingerprints,
+        },
+      },
+    ]);
+  });
+
   // Vite dev middleware or static dist serving
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

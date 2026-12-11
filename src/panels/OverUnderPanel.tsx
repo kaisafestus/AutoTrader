@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Play, Square, XCircle } from 'lucide-react';
 import { useDeriv } from '../context/DerivContext';
-import { computeDigitAnalysis, evaluateOverUnderStrategy } from '../lib/strategies';
-import { getContractLabel, MARKET_BY_SYMBOL } from '../lib/markets';
+import {
+  computeDigitAnalysis,
+  evaluateOverUnderStrategy,
+  scanOverUnderMarkets,
+} from '../lib/strategies';
+import { DERIV_MARKETS, getContractLabel, MARKET_BY_SYMBOL } from '../lib/markets';
 import { DigitBarChart } from '../components/DigitBarChart';
 import { MarketSelector } from '../components/MarketSelector';
 import type { OverUnderMode } from '../types/deriv';
@@ -16,7 +20,7 @@ interface OverUnderPanelProps {
 const MODE_OPTIONS: Array<{ key: OverUnderMode; label: string; rule: string }> = [
   { key: 'over1', label: 'Over 1', rule: 'Digits 0 & 1 < 10% · Entry on 0 or 1' },
   { key: 'under8', label: 'Under 8', rule: 'Digits 8 & 9 < 10% · Entry on 8 or 9' },
-  { key: 'over2', label: 'Over 2', rule: 'Digits 0, 1 & 2 < 10% · Entry on 0, 1, or 2' },
+  { key: 'over2', label: 'Over 2', rule: 'Digits 0, 1 & 2 < 10% · Entry on 1, 2, or 3' },
 ];
 
 export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
@@ -24,9 +28,10 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
   onSelectSymbol,
   initialMode = 'over1',
 }) => {
-  const { markets, settings, executeTrade, trades } = useDeriv();
+  const { markets, subscribeLiveTick, settings, executeTrade, trades } = useDeriv();
 
   const [mode, setMode] = useState<OverUnderMode>(initialMode);
+  const [autoPickMarket, setAutoPickMarket] = useState<boolean>(true);
   const [stake, setStake] = useState<number>(settings.defaultStake);
   const [duration, setDuration] = useState<number>(settings.defaultDuration);
   const [takeProfit, setTakeProfit] = useState<number>(settings.takeProfit);
@@ -37,15 +42,67 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
   const [botStatus, setBotStatus] = useState(
     'Select Over 1, Under 8, or Over 2 and click Load Auto Trader.'
   );
+  const [lastError, setLastError] = useState<string | null>(null);
 
+  const autoRunningRef = useRef(false);
   const inFlightRef = useRef(false);
+  const botProfitRef = useRef(0);
   const currentStakeRef = useRef(stake);
-  const lastTickRef = useRef<number>(0);
+  const lastHandledTickRef = useRef<number>(-1);
   const cooldownRef = useRef<number>(0);
+
+  // Live synchronous mirror of all 17 markets' digit buffers so cross-market scanning never waits for React render
+  const liveMarketCacheRef = useRef<Record<string, { digits: number[]; lastDigit: number | null; tickCount: number }>>({});
+  for (const m of DERIV_MARKETS) {
+    const st = markets[m.symbol];
+    if (st && st.digits.length > 0) {
+      const existing = liveMarketCacheRef.current[m.symbol];
+      if (!existing || st.tickCount >= existing.tickCount) {
+        liveMarketCacheRef.current[m.symbol] = {
+          digits: st.digits,
+          lastDigit: st.lastDigit,
+          tickCount: st.tickCount,
+        };
+      }
+    }
+  }
+
+  const configRef = useRef({
+    selectedSymbol,
+    mode,
+    autoPickMarket,
+    stake,
+    duration,
+    takeProfit,
+    stopLoss,
+    martingale,
+    tickWindow: settings.tickWindow,
+    cooldownTicks: settings.cooldownTicks,
+    executeTrade,
+    onSelectSymbol,
+  });
+  configRef.current = {
+    selectedSymbol,
+    mode,
+    autoPickMarket,
+    stake,
+    duration,
+    takeProfit,
+    stopLoss,
+    martingale,
+    tickWindow: settings.tickWindow,
+    cooldownTicks: settings.cooldownTicks,
+    executeTrade,
+    onSelectSymbol,
+  };
 
   useEffect(() => {
     setMode(initialMode);
   }, [initialMode]);
+
+  useEffect(() => {
+    lastHandledTickRef.current = -1;
+  }, [selectedSymbol]);
 
   useEffect(() => {
     if (!autoRunning) currentStakeRef.current = stake;
@@ -62,23 +119,101 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
     [analysis, mode]
   );
 
-  useEffect(() => {
-    if (!autoRunning || !market || market.lastDigit === null) return;
-    if (market.tickCount === lastTickRef.current) return;
-    lastTickRef.current = market.tickCount;
+  const scannedMarkets = useMemo(
+    () => scanOverUnderMarkets(markets, mode, settings.tickWindow),
+    [markets, mode, settings.tickWindow]
+  );
 
-    if (takeProfit > 0 && botProfit >= takeProfit) {
+  const qualifiedCount = useMemo(
+    () => scannedMarkets.filter((r) => r.eval.isValid).length,
+    [scannedMarkets]
+  );
+
+  const findBestLiveMarket = (targetMode: OverUnderMode, tickWindow: number) => {
+    let best: {
+      symbol: string;
+      digits: number[];
+      lastDigit: number;
+      tickCount: number;
+      avgPct: number;
+      entryHitNow: boolean;
+    } | null = null;
+
+    for (const m of DERIV_MARKETS) {
+      const cached = liveMarketCacheRef.current[m.symbol];
+      if (!cached || cached.digits.length < 20 || cached.lastDigit === null) continue;
+      const an = computeDigitAnalysis(cached.digits, tickWindow);
+      const ev = evaluateOverUnderStrategy(an, targetMode);
+      if (!ev.isValid) continue;
+
+      const avgPct =
+        ev.watchedPcts.reduce((sum, w) => sum + w.pct, 0) / ev.watchedPcts.length;
+      const entryHitNow = ev.entryDigits.includes(cached.lastDigit);
+
+      if (
+        !best ||
+        (entryHitNow && !best.entryHitNow) ||
+        (entryHitNow === best.entryHitNow && avgPct < best.avgPct)
+      ) {
+        best = {
+          symbol: m.symbol,
+          digits: cached.digits,
+          lastDigit: cached.lastDigit,
+          tickCount: cached.tickCount,
+          avgPct,
+          entryHitNow,
+        };
+      }
+    }
+    return best;
+  };
+
+  // Auto-select a qualifying market when switching Over/Under mode if autoPickMarket is enabled
+  const handleSelectMode = (nextMode: OverUnderMode) => {
+    setMode(nextMode);
+    if (autoPickMarket && !autoRunning) {
+      const currentDigits = liveMarketCacheRef.current[selectedSymbol]?.digits ?? [];
+      const currentValid =
+        currentDigits.length >= 20 &&
+        evaluateOverUnderStrategy(computeDigitAnalysis(currentDigits, settings.tickWindow), nextMode)
+          .isValid;
+      if (!currentValid) {
+        const best = findBestLiveMarket(nextMode, settings.tickWindow);
+        if (best) {
+          onSelectSymbol(best.symbol);
+        }
+      }
+    }
+  };
+
+  const evaluateAndExecuteRef = useRef<(digits: number[], tickCount: number, lastDigit: number, symbol: string) => void>(() => {});
+  evaluateAndExecuteRef.current = (
+    digits: number[],
+    tickCount: number,
+    lastDigit: number,
+    tickSymbol: string
+  ) => {
+    if (!autoRunningRef.current) return;
+    const cfg = configRef.current;
+
+    if (tickSymbol !== cfg.selectedSymbol) return;
+    if (tickCount === lastHandledTickRef.current) return;
+
+    if (cfg.takeProfit > 0 && botProfitRef.current >= cfg.takeProfit) {
+      autoRunningRef.current = false;
       setAutoRunning(false);
-      setBotStatus(`Take Profit reached (+$${botProfit.toFixed(2)}). Auto Trader stopped.`);
+      setBotStatus(`Take Profit reached (+$${botProfitRef.current.toFixed(2)}). Auto Trader stopped.`);
       return;
     }
-    if (stopLoss > 0 && botProfit <= -Math.abs(stopLoss)) {
+    if (cfg.stopLoss > 0 && botProfitRef.current <= -Math.abs(cfg.stopLoss)) {
+      autoRunningRef.current = false;
       setAutoRunning(false);
-      setBotStatus(`Stop Loss reached ($${botProfit.toFixed(2)}). Auto Trader stopped.`);
+      setBotStatus(`Stop Loss reached ($${botProfitRef.current.toFixed(2)}). Auto Trader stopped.`);
       return;
     }
 
     if (inFlightRef.current) return;
+    lastHandledTickRef.current = tickCount;
 
     if (cooldownRef.current > 0) {
       cooldownRef.current -= 1;
@@ -86,81 +221,197 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
       return;
     }
 
-    if (!evaluation.isValid) {
-      setBotStatus(`Monitoring ${selectedSymbol}: ${evaluation.reason}`);
+    const liveAnalysis = computeDigitAnalysis(digits, cfg.tickWindow);
+    const liveEval = evaluateOverUnderStrategy(liveAnalysis, cfg.mode);
+
+    if (!liveEval.isValid) {
+      // When AI auto-scan is enabled, switch immediately to another qualifying market if one exists
+      if (cfg.autoPickMarket) {
+        const alt = findBestLiveMarket(cfg.mode, cfg.tickWindow);
+        if (alt && alt.symbol !== cfg.selectedSymbol) {
+          configRef.current.selectedSymbol = alt.symbol;
+          lastHandledTickRef.current = -1;
+          cfg.onSelectSymbol(alt.symbol);
+          const altName = MARKET_BY_SYMBOL[alt.symbol]?.shortName || alt.symbol;
+          setBotStatus(
+            `AI switched to ${altName} (${liveEval.label} qualified, avg ${alt.avgPct.toFixed(1)}%).`
+          );
+          evaluateAndExecuteRef.current(alt.digits, alt.tickCount, alt.lastDigit, alt.symbol);
+          return;
+        }
+      }
+      setBotStatus(
+        cfg.autoPickMarket
+          ? `Scanning all ${DERIV_MARKETS.length} markets for ${liveEval.label} (<10% on digits ${liveEval.watchedDigits.join(', ')})...`
+          : `Monitoring ${cfg.selectedSymbol}: ${liveEval.reason}`
+      );
       return;
     }
 
-    if (evaluation.entryDigits.includes(market.lastDigit)) {
+    if (liveEval.entryDigits.includes(lastDigit)) {
       inFlightRef.current = true;
+      setLastError(null);
       const tradeStake = currentStakeRef.current;
-      const hitDigit = market.lastDigit;
+      const shortName = MARKET_BY_SYMBOL[cfg.selectedSymbol]?.shortName || cfg.selectedSymbol;
       setBotStatus(
-        `Tick cursor touched entry digit ${hitDigit}! Executing ${evaluation.label} (barrier ${evaluation.barrier})...`
+        `Tick cursor touched entry digit ${lastDigit} on ${shortName}! Opening ${liveEval.label} (barrier ${liveEval.barrier}, $${tradeStake.toFixed(2)})...`
       );
 
-      void executeTrade({
-        symbol: selectedSymbol,
-        contractType: evaluation.contractType,
-        barrier: evaluation.barrier,
-        stake: tradeStake,
-        duration,
-        source: 'Over / Under',
-        entryDigit: hitDigit,
-      }).then((res) => {
-        inFlightRef.current = false;
-        cooldownRef.current = Math.max(0, settings.cooldownTicks);
-
-        if (res.status === 'won') {
-          setBotProfit((p) => Number((p + res.profit).toFixed(2)));
-          currentStakeRef.current = stake;
-          setBotStatus(`WON +$${res.profit.toFixed(2)} (exit #${res.exitDigit ?? '—'}). Waiting for next touch.`);
-        } else if (res.status === 'lost') {
-          setBotProfit((p) => Number((p + res.profit).toFixed(2)));
-          currentStakeRef.current =
-            martingale > 1 ? Number((tradeStake * martingale).toFixed(2)) : stake;
-          setBotStatus(
-            `LOST $${res.profit.toFixed(2)} (exit #${res.exitDigit ?? '—'}). Next stake $${currentStakeRef.current.toFixed(2)}.`
-          );
-        } else if (res.status === 'error') {
-          setBotStatus(`Error: ${res.errorMessage || 'Trade rejected.'}`);
+      let settled = false;
+      const safetyTimer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          inFlightRef.current = false;
+          setBotStatus('Previous contract timed out waiting for settlement. Re-armed for next touch.');
         }
-      });
+      }, Math.max(15000, cfg.duration * 4500));
+
+      void cfg
+        .executeTrade({
+          symbol: cfg.selectedSymbol,
+          contractType: liveEval.contractType,
+          barrier: liveEval.barrier,
+          stake: tradeStake,
+          duration: cfg.duration,
+          source: 'Over / Under',
+          entryDigit: lastDigit,
+        })
+        .then((res) => {
+          window.clearTimeout(safetyTimer);
+          settled = true;
+          inFlightRef.current = false;
+          cooldownRef.current = Math.max(0, cfg.cooldownTicks);
+
+          if (res.status === 'won') {
+            const nextProfit = Number((botProfitRef.current + res.profit).toFixed(2));
+            botProfitRef.current = nextProfit;
+            setBotProfit(nextProfit);
+            currentStakeRef.current = cfg.stake;
+            setBotStatus(`WON +$${res.profit.toFixed(2)} (exit #${res.exitDigit ?? '—'}). Waiting for next touch.`);
+          } else if (res.status === 'lost') {
+            const nextProfit = Number((botProfitRef.current + res.profit).toFixed(2));
+            botProfitRef.current = nextProfit;
+            setBotProfit(nextProfit);
+            currentStakeRef.current =
+              cfg.martingale > 1 ? Number((tradeStake * cfg.martingale).toFixed(2)) : cfg.stake;
+            setBotStatus(
+              `LOST $${res.profit.toFixed(2)} (exit #${res.exitDigit ?? '—'}). Next stake $${currentStakeRef.current.toFixed(2)}.`
+            );
+          } else if (res.status === 'error') {
+            const msg = res.errorMessage || 'Trade rejected by Deriv.';
+            setLastError(msg);
+            setBotStatus(`Trade error: ${msg}`);
+          }
+        })
+        .catch((err) => {
+          window.clearTimeout(safetyTimer);
+          settled = true;
+          inFlightRef.current = false;
+          const msg = err instanceof Error ? err.message : 'Trade execution failed.';
+          setLastError(msg);
+          setBotStatus(`Trade error: ${msg}`);
+        });
     } else {
+      const shortName = MARKET_BY_SYMBOL[cfg.selectedSymbol]?.shortName || cfg.selectedSymbol;
       setBotStatus(
-        `ARMED ${evaluation.label} — All watched digits < 10%. Waiting for tick cursor on ${evaluation.entryDigits.join(' or ')} (current: ${market.lastDigit}).`
+        `ARMED ${liveEval.label} on ${shortName} — Digits ${liveEval.watchedDigits.join(', ')} < 10%. Waiting for tick cursor on ${liveEval.entryDigits.join(', ')} (current: ${lastDigit}).`
       );
     }
-  }, [
-    autoRunning,
-    market,
-    evaluation,
-    selectedSymbol,
-    stake,
-    duration,
-    takeProfit,
-    stopLoss,
-    martingale,
-    botProfit,
-    executeTrade,
-    settings.cooldownTicks,
-  ]);
+  };
+
+  useEffect(() => {
+    if (!autoRunning) return;
+    const unsubscribe = subscribeLiveTick((ev) => {
+      liveMarketCacheRef.current[ev.symbol] = {
+        digits: ev.digits,
+        lastDigit: ev.lastDigit,
+        tickCount: ev.tickCount,
+      };
+      const cfg = configRef.current;
+
+      // If AI auto-pick is enabled and the currently selected market isn't valid yet,
+      // check whether the incoming tick made THIS market newly qualify and lock onto it!
+      if (ev.symbol !== cfg.selectedSymbol) {
+        if (!cfg.autoPickMarket || inFlightRef.current) return;
+        const curDigits = liveMarketCacheRef.current[cfg.selectedSymbol]?.digits ?? [];
+        const curValid =
+          curDigits.length >= 20 &&
+          evaluateOverUnderStrategy(computeDigitAnalysis(curDigits, cfg.tickWindow), cfg.mode)
+            .isValid;
+        if (!curValid && ev.digits.length >= 20) {
+          const evEval = evaluateOverUnderStrategy(
+            computeDigitAnalysis(ev.digits, cfg.tickWindow),
+            cfg.mode
+          );
+          if (evEval.isValid) {
+            configRef.current.selectedSymbol = ev.symbol;
+            lastHandledTickRef.current = -1;
+            cfg.onSelectSymbol(ev.symbol);
+            evaluateAndExecuteRef.current(ev.digits, ev.tickCount, ev.lastDigit, ev.symbol);
+          }
+        }
+        return;
+      }
+
+      evaluateAndExecuteRef.current(ev.digits, ev.tickCount, ev.lastDigit, ev.symbol);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [autoRunning, subscribeLiveTick]);
+
+  useEffect(() => {
+    return () => {
+      autoRunningRef.current = false;
+    };
+  }, []);
 
   const handleToggleAuto = () => {
     if (autoRunning) {
+      autoRunningRef.current = false;
+      inFlightRef.current = false;
       setAutoRunning(false);
       setBotStatus('Auto Trader stopped by user.');
     } else {
       currentStakeRef.current = stake;
+      botProfitRef.current = 0;
+      inFlightRef.current = false;
+      setLastError(null);
       setBotProfit(0);
       cooldownRef.current = 0;
-      lastTickRef.current = market?.tickCount ?? 0;
+      lastHandledTickRef.current = -1;
+      autoRunningRef.current = true;
       setAutoRunning(true);
-      setBotStatus(
-        evaluation.isValid
-          ? `ARMED ${evaluation.label} — Waiting for tick cursor on ${evaluation.entryDigits.join(' or ')}.`
-          : `Loaded ${evaluation.label} — Waiting for watched digits to drop below 10%.`
-      );
+
+      let targetSymbol = selectedSymbol;
+      let targetDigits = market?.digits ?? [];
+      let targetLastDigit = market?.lastDigit ?? null;
+      let targetTickCount = market?.tickCount ?? 0;
+
+      // AI Cross-Market Scan on Load Auto Trader: pick the strongest qualifying market automatically
+      if (autoPickMarket) {
+        const best = findBestLiveMarket(mode, settings.tickWindow);
+        if (best) {
+          targetSymbol = best.symbol;
+          targetDigits = best.digits;
+          targetLastDigit = best.lastDigit;
+          targetTickCount = best.tickCount;
+          if (best.symbol !== selectedSymbol) {
+            configRef.current.selectedSymbol = best.symbol;
+            onSelectSymbol(best.symbol);
+          }
+        }
+      }
+
+      if (targetLastDigit !== null && targetDigits.length >= 20) {
+        evaluateAndExecuteRef.current(targetDigits, targetTickCount, targetLastDigit, targetSymbol);
+      } else {
+        setBotStatus(
+          evaluation.isValid
+            ? `ARMED ${evaluation.label} — Waiting for tick cursor on ${evaluation.entryDigits.join(', ')}.`
+            : `Scanning all ${DERIV_MARKETS.length} markets for ${evaluation.label} (<10% on ${evaluation.watchedDigits.join(', ')})...`
+        );
+      }
     }
   };
 
@@ -203,7 +454,7 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
               key={opt.key}
               type="button"
               disabled={autoRunning}
-              onClick={() => setMode(opt.key)}
+              onClick={() => handleSelectMode(opt.key)}
               className={`text-left p-4 rounded-lg border transition-colors ${
                 active
                   ? 'bg-[#0F2417] border-[#00C853]'
@@ -240,22 +491,30 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
             referenceLinePct={10}
           />
 
-          {/* Watched digits breakdown */}
-          <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-5">
+          {/* Watched digits & Entry trigger breakdown */}
+          <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#1A241E]">
-              <h3 className="text-sm font-black text-white">
-                {evaluation.label} — Contract Barrier {evaluation.barrier} ({evaluation.contractType})
-              </h3>
+              <div>
+                <h3 className="text-sm font-black text-white">
+                  {evaluation.label} — Contract Barrier {evaluation.barrier} ({evaluation.contractType})
+                </h3>
+                <p className="text-[11px] font-bold text-zinc-400 mt-0.5">
+                  Condition: Digits {evaluation.watchedDigits.join(', ')} &lt; 10% · Entry Cursor:{' '}
+                  <span className="text-[#FACC15] font-mono font-black">
+                    {evaluation.entryDigits.join(', ')}
+                  </span>
+                </p>
+              </div>
               <span
                 className={`text-xs font-mono font-black ${
                   evaluation.isValid ? 'text-[#00C853]' : 'text-zinc-400'
                 }`}
               >
-                {evaluation.isValid ? 'ALL BELOW 10% · READY' : 'WAITING < 10%'}
+                {evaluation.isValid ? 'QUALIFIED · READY' : 'WAITING < 10%'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {evaluation.watchedPcts.map((w) => (
                 <div
                   key={w.digit}
@@ -284,6 +543,100 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
               ))}
             </div>
           </div>
+
+          {/* Cross-Market AI Scanner for current Over/Under Strategy */}
+          <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#1A241E] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-black text-white">
+                  AI Market Scanner — {evaluation.label} ({qualifiedCount}/{DERIV_MARKETS.length} Qualified)
+                </h3>
+                <p className="text-[11px] text-zinc-400">
+                  Scans all Deriv indices for digits {evaluation.watchedDigits.join(', ')} &lt; 10% · Click any row to lock
+                </p>
+              </div>
+              {qualifiedCount > 0 && (
+                <button
+                  type="button"
+                  disabled={autoRunning}
+                  onClick={() => {
+                    const best = scannedMarkets[0];
+                    if (best?.eval.isValid) onSelectSymbol(best.symbol);
+                  }}
+                  className="px-2.5 py-1 bg-[#0F2417] hover:bg-[#163622] border border-[#1F4A2F] text-[#4ADE80] text-[11px] font-black rounded-md disabled:opacity-50"
+                >
+                  Select Best ({scannedMarkets[0]?.shortName})
+                </button>
+              )}
+            </div>
+            <div className="overflow-x-auto max-h-[260px]">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E] sticky top-0">
+                  <tr>
+                    <th className="py-2 px-4 font-black">Market</th>
+                    <th className="py-2 px-3 font-black">Watched Digits (&lt;10%)</th>
+                    <th className="py-2 px-3 font-black text-right">Last Digit</th>
+                    <th className="py-2 px-4 font-black text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#17201A] font-mono tabular-nums">
+                  {scannedMarkets.map((row) => {
+                    const isCurrent = row.symbol === selectedSymbol;
+                    return (
+                      <tr
+                        key={row.symbol}
+                        onClick={() => {
+                          if (!autoRunning) onSelectSymbol(row.symbol);
+                        }}
+                        className={`cursor-pointer transition-colors ${
+                          isCurrent ? 'bg-[#102016]' : 'hover:bg-[#101813]'
+                        }`}
+                      >
+                        <td className="py-2 px-4 font-sans font-bold text-white whitespace-nowrap">
+                          {row.name}
+                        </td>
+                        <td className="py-2 px-3 text-[11px] whitespace-nowrap">
+                          {row.eval.watchedPcts.map((w, idx) => (
+                            <span key={w.digit}>
+                              {idx > 0 && <span className="text-zinc-600 mx-1.5">·</span>}
+                              <span className={w.belowTen ? 'text-[#00C853]' : 'text-[#EF4444]'}>
+                                #{w.digit}: {w.pct.toFixed(1)}%
+                              </span>
+                            </span>
+                          ))}
+                        </td>
+                        <td
+                          className={`py-2 px-3 text-right font-black ${
+                            row.entryHitNow ? 'text-[#FACC15]' : 'text-zinc-200'
+                          }`}
+                        >
+                          {row.lastDigit ?? '—'}
+                          {row.entryHitNow && <span className="ml-1 text-[10px]">HIT</span>}
+                        </td>
+                        <td
+                          className={`py-2 px-4 text-right font-black ${
+                            row.entryHitNow
+                              ? 'text-[#FACC15]'
+                              : row.eval.isValid
+                              ? 'text-[#00C853]'
+                              : 'text-zinc-500'
+                          }`}
+                        >
+                          {row.tickCount < 20
+                            ? 'LOADING'
+                            : row.entryHitNow
+                            ? 'ENTRY HIT'
+                            : row.eval.isValid
+                            ? 'QUALIFIED'
+                            : 'WAIT'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
         {/* Right: Controls */}
@@ -302,12 +655,33 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
             </span>
           </div>
 
-          <div className="bg-[#050706] border border-[#1A241E] rounded-md px-3.5 py-2.5 flex items-center justify-between text-xs font-mono">
-            <span className="text-zinc-400">Selected Barrier</span>
-            <span className="text-[#00C853] font-black">
-              {evaluation.contractType} · {evaluation.barrier}
-            </span>
+          <div className="bg-[#050706] border border-[#1A241E] rounded-md px-3.5 py-2.5 space-y-1.5 text-xs font-mono">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">Contract</span>
+              <span className="text-[#00C853] font-black">
+                {evaluation.contractType} · {evaluation.barrier}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">Entry Cursor</span>
+              <span className="text-[#FACC15] font-black">
+                Digits {evaluation.entryDigits.join(', ')}
+              </span>
+            </div>
           </div>
+
+          <label className="flex items-center justify-between gap-2 text-xs cursor-pointer">
+            <span className="font-bold text-zinc-300">
+              AI auto-select qualifying market ({qualifiedCount} ready)
+            </span>
+            <input
+              type="checkbox"
+              disabled={autoRunning}
+              checked={autoPickMarket}
+              onChange={(e) => setAutoPickMarket(e.target.checked)}
+              className="accent-[#00C853] w-4 h-4"
+            />
+          </label>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -393,6 +767,12 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
           <div className="bg-[#050706] border border-[#1A241E] rounded-md p-3 text-xs font-semibold text-zinc-300 leading-relaxed">
             {botStatus}
           </div>
+
+          {lastError && (
+            <div className="bg-[#1F1010] border border-[#EF4444]/50 rounded-md p-2.5 text-[11px] font-bold text-[#FCA5A5] leading-snug">
+              Last trade error: {lastError}
+            </div>
+          )}
 
           <button
             type="button"

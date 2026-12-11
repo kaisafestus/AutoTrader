@@ -103,6 +103,7 @@ export interface OverUnderEval {
 export type SignalStrategyKey =
   | 'even'
   | 'odd'
+  | 'evn-switch'
   | 'auto-trader'
   | 'over1'
   | 'under8'

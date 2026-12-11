@@ -214,7 +214,7 @@ export function evaluateAutoTraderMarket(analysis: DigitAnalysis): AutoTraderEva
  * Over / Under Strategies:
  * - over1:  digits 0 & 1 both < 10% -> DIGITOVER barrier 1, entry on tick 0 or 1
  * - under8: digits 8 & 9 both < 10% -> DIGITUNDER barrier 8, entry on tick 8 or 9
- * - over2:  digits 0, 1 & 2 all < 10% -> DIGITOVER barrier 2, entry on tick 0, 1, or 2
+ * - over2:  digits 0, 1 & 2 all < 10% -> DIGITOVER barrier 2, entry on tick 1, 2, or 3
  */
 export function evaluateOverUnderStrategy(
   analysis: DigitAnalysis,
@@ -222,15 +222,39 @@ export function evaluateOverUnderStrategy(
 ): OverUnderEval {
   const config: Record<
     OverUnderMode,
-    { label: string; contractType: 'DIGITOVER' | 'DIGITUNDER'; barrier: string; digits: number[] }
+    {
+      label: string;
+      contractType: 'DIGITOVER' | 'DIGITUNDER';
+      barrier: string;
+      watchedDigits: number[];
+      entryDigits: number[];
+    }
   > = {
-    over1: { label: 'Over 1', contractType: 'DIGITOVER', barrier: '1', digits: [0, 1] },
-    under8: { label: 'Under 8', contractType: 'DIGITUNDER', barrier: '8', digits: [8, 9] },
-    over2: { label: 'Over 2', contractType: 'DIGITOVER', barrier: '2', digits: [0, 1, 2] },
+    over1: {
+      label: 'Over 1',
+      contractType: 'DIGITOVER',
+      barrier: '1',
+      watchedDigits: [0, 1],
+      entryDigits: [0, 1],
+    },
+    under8: {
+      label: 'Under 8',
+      contractType: 'DIGITUNDER',
+      barrier: '8',
+      watchedDigits: [8, 9],
+      entryDigits: [8, 9],
+    },
+    over2: {
+      label: 'Over 2',
+      contractType: 'DIGITOVER',
+      barrier: '2',
+      watchedDigits: [0, 1, 2],
+      entryDigits: [1, 2, 3],
+    },
   };
 
   const c = config[mode];
-  const watchedPcts = c.digits.map((digit) => {
+  const watchedPcts = c.watchedDigits.map((digit) => {
     const pct = analysis.stats[digit]?.pct ?? 0;
     return { digit, pct, belowTen: pct < 10 };
   });
@@ -243,7 +267,7 @@ export function evaluateOverUnderStrategy(
   if (analysis.totalTicks < 20) {
     reason = `Collecting ticks (${analysis.totalTicks}/20 minimum).`;
   } else if (isValid) {
-    reason = `All watched digits (${c.digits.join(', ')}) are below 10%. Entry triggers when tick cursor touches ${c.digits.join(' or ')}.`;
+    reason = `Digits ${c.watchedDigits.join(', ')} are all < 10%. Entry triggers when tick cursor touches ${c.entryDigits.join(', ')}.`;
   } else {
     reason = `Waiting: ${failing.map((f) => `Digit ${f.digit} (${f.pct.toFixed(1)}%)`).join(', ')} at or above 10%.`;
   }
@@ -254,11 +278,65 @@ export function evaluateOverUnderStrategy(
     contractType: c.contractType,
     barrier: c.barrier,
     isValid,
-    watchedDigits: c.digits,
-    entryDigits: c.digits,
+    watchedDigits: c.watchedDigits,
+    entryDigits: c.entryDigits,
     watchedPcts,
     reason,
   };
+}
+
+export interface OverUnderMarketScan {
+  symbol: string;
+  name: string;
+  shortName: string;
+  lastDigit: number | null;
+  tickCount: number;
+  eval: OverUnderEval;
+  avgWatchedPct: number;
+  entryHitNow: boolean;
+}
+
+/**
+ * Scans all Deriv markets for a specific Over/Under mode and ranks qualifying
+ * markets first by lowest average watched-digit percentage (and active entry hit).
+ */
+export function scanOverUnderMarkets(
+  markets: Record<string, MarketTickState>,
+  mode: OverUnderMode,
+  tickWindow: number
+): OverUnderMarketScan[] {
+  const rows: OverUnderMarketScan[] = DERIV_MARKETS.map((m) => {
+    const st = markets[m.symbol];
+    const analysis = computeDigitAnalysis(st?.digits ?? [], tickWindow);
+    const ev = evaluateOverUnderStrategy(analysis, mode);
+    const avgWatchedPct =
+      ev.watchedPcts.length > 0
+        ? Number(
+            (
+              ev.watchedPcts.reduce((sum, w) => sum + w.pct, 0) / ev.watchedPcts.length
+            ).toFixed(1)
+          )
+        : 100;
+    const lastDigit = st?.lastDigit ?? null;
+    const entryHitNow = ev.isValid && lastDigit !== null && ev.entryDigits.includes(lastDigit);
+
+    return {
+      symbol: m.symbol,
+      name: m.name,
+      shortName: m.shortName,
+      lastDigit,
+      tickCount: st?.digits.length ?? 0,
+      eval: ev,
+      avgWatchedPct,
+      entryHitNow,
+    };
+  });
+
+  return rows.sort((a, b) => {
+    if (a.eval.isValid !== b.eval.isValid) return a.eval.isValid ? -1 : 1;
+    if (a.entryHitNow !== b.entryHitNow) return a.entryHitNow ? -1 : 1;
+    return a.avgWatchedPct - b.avgWatchedPct;
+  });
 }
 
 /**
@@ -327,6 +405,37 @@ export function scanAllMarketSignals(
         entryNow: lastDigit === oddEval.entryDigit,
         strength: Math.max(55, strength),
         summary: `Green #${oddEval.greenDigit} (${greenPct}%) & Blue #${oddEval.blueDigit} (${bluePct}%) · Entry Yellow #${oddEval.entryDigit}`,
+        evenPct: analysis.evenPct,
+        oddPct: analysis.oddPct,
+        greenDigit: analysis.mostDigit,
+        blueDigit: analysis.secondMostDigit,
+        yellowDigit: analysis.weakDigit,
+        redDigit: analysis.leastDigit,
+      });
+    }
+
+    // 2b. Evn Switch (2 consecutive ODD -> BUY EVEN, 2 consecutive EVEN -> BUY ODD)
+    const switchEval = evaluateEvnSwitchPattern(state.digits, 50, 'instant-switch');
+    if (switchEval.signal) {
+      const targetProb =
+        switchEval.signal === 'even' ? switchEval.combinedEvenPct : switchEval.combinedOddPct;
+      const streakTxt = switchEval.isTwoOdd
+        ? `2 ODD (#${switchEval.prevDigit}, #${switchEval.currDigit})`
+        : `2 EVEN (#${switchEval.prevDigit}, #${switchEval.currDigit})`;
+      signals.push({
+        id: `${m.symbol}-evn-switch`,
+        symbol: m.symbol,
+        marketName: m.name,
+        shortName: m.shortName,
+        strategyKey: 'evn-switch',
+        strategyLabel: 'Evn Switch',
+        targetTab: 'even-odd',
+        contractSummary: switchEval.signal === 'even' ? 'DIGITEVEN' : 'DIGITODD',
+        entryDigits: lastDigit !== null ? [lastDigit] : [],
+        lastDigit,
+        entryNow: true,
+        strength: Math.min(99, Math.max(62, Math.round(targetProb + 15))),
+        summary: `${streakTxt} → BUY ${switchEval.signal.toUpperCase()} (${targetProb.toFixed(1)}% pattern bias)`,
         evenPct: analysis.evenPct,
         oddPct: analysis.oddPct,
         greenDigit: analysis.mostDigit,

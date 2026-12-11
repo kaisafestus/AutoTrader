@@ -28,8 +28,8 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
   const { markets, subscribeLiveTick, settings, executeTrade, trades } = useDeriv();
 
   const [side, setSide] = useState<EvenOddMode>(initialSide);
-  const [switchFilterMode, setSwitchFilterMode] = useState<EvnSwitchFilterMode>('pattern-switch');
-  const [minPatternConfidence, setMinPatternConfidence] = useState<number>(54);
+  const [switchFilterMode, setSwitchFilterMode] = useState<EvnSwitchFilterMode>('instant-switch');
+  const [minPatternConfidence, setMinPatternConfidence] = useState<number>(52);
   const [stake, setStake] = useState<number>(settings.defaultStake);
   const [duration, setDuration] = useState<number>(settings.defaultDuration);
   const [takeProfit, setTakeProfit] = useState<number>(settings.takeProfit);
@@ -545,7 +545,9 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
                           : 'HOLD / WAIT'}
                       </p>
                       <p className="text-[10px] text-zinc-500 mt-0.5">
-                        Gate: ≥ {minPatternConfidence}% confidence
+                        {switchFilterMode === 'instant-switch'
+                          ? '2 ODD → EVEN · 2 EVEN → ODD'
+                          : `Gate: ≥ ${minPatternConfidence}% confidence`}
                       </p>
                     </div>
                   </div>
@@ -761,14 +763,13 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
                   Pattern Decision Mode
                 </label>
                 <select
-                  disabled={autoRunning}
                   value={switchFilterMode}
                   onChange={(e) => setSwitchFilterMode(e.target.value as EvnSwitchFilterMode)}
                   className="w-full bg-[#0B100D] border border-[#243329] rounded-md px-2.5 py-1.5 text-xs font-black text-white focus:outline-none focus:border-[#00C853]"
                 >
+                  <option value="instant-switch">Instant 2-Row Switch (Every OO/EE)</option>
                   <option value="pattern-switch">Pattern + 2-Row Switch (Confirm OO/EE)</option>
                   <option value="pure-pattern">Pure Pattern Match (Any 3–5 Tick Seq)</option>
-                  <option value="instant-switch">Instant 2-Row Switch (No Filter)</option>
                 </select>
               </div>
               {switchFilterMode !== 'instant-switch' && (
@@ -785,7 +786,6 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
                     min={50}
                     max={75}
                     step={1}
-                    disabled={autoRunning}
                     value={minPatternConfidence}
                     onChange={(e) => setMinPatternConfidence(Number(e.target.value))}
                     className="w-full accent-[#00C853] cursor-pointer"

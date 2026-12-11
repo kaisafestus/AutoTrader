@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Check, Copy, ExternalLink, RefreshCw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Copy, Download, ExternalLink, RefreshCw, Smartphone } from 'lucide-react';
 import { useDeriv } from '../context/DerivContext';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { TICK_WINDOW_OPTIONS } from '../lib/markets';
 
 interface SettingsPanelProps {
@@ -29,6 +30,21 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onOpenConnect }) =
   const [appIdDraft, setAppIdDraft] = useState(settings.appId);
   const [savedNotice, setSavedNotice] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [swActive, setSwActive] = useState(false);
+  const [installFeedback, setInstallFeedback] = useState<string | null>(null);
+
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => {
+          setSwActive(regs.length > 0 || !!navigator.serviceWorker.controller);
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   const copy = (key: string, text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -44,10 +60,145 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onOpenConnect }) =
     window.setTimeout(() => setSavedNotice(false), 2000);
   };
 
+  const handleInstallApp = async () => {
+    if (isInstallable) {
+      const ok = await install();
+      setInstallFeedback(
+        ok
+          ? 'NeoTrades is installing onto your device.'
+          : 'Install prompt dismissed — use your browser menu or PWABuilder below.'
+      );
+      return;
+    }
+    setInstallFeedback(
+      isIOS
+        ? 'In Safari, tap Share → Add to Home Screen.'
+        : 'Open the Hosted App URL in Android Chrome and tap Menu (⋮) → Install app, or generate a hosted .apk on pwabuilder.com.'
+    );
+  };
+
   const isNumericAppId = /^\d+$/.test(settings.appId.trim());
+  const hostedAppUrl =
+    serverConfig.appUrl || (typeof window !== 'undefined' ? window.location.origin : '');
+  const assetLinksUrl = hostedAppUrl ? `${hostedAppUrl.replace(/\/$/, '')}/.well-known/assetlinks.json` : '/.well-known/assetlinks.json';
 
   return (
     <div className="space-y-6 max-w-4xl">
+      {/* Mobile App & Hosted APK (Android TWA / WebAPK / iOS) */}
+      <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#1A241E]">
+          <div>
+            <h2 className="text-lg font-black text-white flex items-center gap-2">
+              <Smartphone className="w-5 h-5 text-[#00C853]" />
+              Mobile App &amp; Hosted Android APK
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Run NeoTrades directly on your phone as an installed app or packaged hosted <span className="font-mono text-zinc-200">.apk</span> synced live with this server.
+            </p>
+          </div>
+          {!isInstalled && (
+            <button
+              type="button"
+              onClick={handleInstallApp}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#00C853] hover:bg-[#16A34A] text-black text-xs font-black rounded-md transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {isInstallable ? 'Install App Now' : isIOS ? 'iOS Install Guide' : 'Install / Get APK'}
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="bg-[#050706] border border-[#1A241E] rounded-md p-3">
+            <p className="text-zinc-500 font-bold">Web Manifest</p>
+            <p className="text-[#00C853] font-black mt-1">READY</p>
+          </div>
+          <div className="bg-[#050706] border border-[#1A241E] rounded-md p-3">
+            <p className="text-zinc-500 font-bold">Service Worker</p>
+            <p className={`font-black mt-1 ${swActive ? 'text-[#00C853]' : 'text-[#FACC15]'}`}>
+              {swActive ? 'ACTIVE' : 'REGISTERING'}
+            </p>
+          </div>
+          <div className="bg-[#050706] border border-[#1A241E] rounded-md p-3">
+            <p className="text-zinc-500 font-bold">Display Mode</p>
+            <p className="text-white font-black mt-1">
+              {isInstalled ? 'STANDALONE APP' : 'BROWSER'}
+            </p>
+          </div>
+          <div className="bg-[#050706] border border-[#1A241E] rounded-md p-3">
+            <p className="text-zinc-500 font-bold">TWA Asset Links</p>
+            <p className="text-[#00C853] font-black mt-1">ENABLED</p>
+          </div>
+        </div>
+
+        {installFeedback && (
+          <p className="text-xs font-bold text-[#00C853] bg-[#050706] border border-[#1A241E] rounded-md px-3.5 py-2.5">
+            {installFeedback}
+          </p>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#050706] border border-[#1A241E] rounded-md p-4 text-xs">
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <span className="font-black text-zinc-300">Hosted App URL (for Chrome &amp; PWABuilder)</span>
+              <button
+                type="button"
+                onClick={() => copy('app-url', hostedAppUrl)}
+                className="inline-flex items-center gap-1 text-[#00C853] font-bold hover:underline"
+              >
+                {copiedKey === 'app-url' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedKey === 'app-url' ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <p className="font-mono text-[11px] text-zinc-400 break-all">{hostedAppUrl}</p>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <span className="font-black text-zinc-300">Android Digital Asset Links</span>
+              <button
+                type="button"
+                onClick={() => copy('assetlinks', assetLinksUrl)}
+                className="inline-flex items-center gap-1 text-[#00C853] font-bold hover:underline"
+              >
+                {copiedKey === 'assetlinks' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedKey === 'assetlinks' ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <p className="font-mono text-[11px] text-zinc-400 break-all">{assetLinksUrl}</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-zinc-300">
+          <div className="bg-[#050706] border border-[#1A241E] rounded-md p-4 space-y-1.5">
+            <p className="font-black text-white">1. Instant Android Install (WebAPK)</p>
+            <p className="text-zinc-400 leading-relaxed">
+              Open your <strong className="text-zinc-200">Hosted App URL</strong> in Google Chrome on Android and tap{' '}
+              <strong className="text-[#00C853]">Install App</strong> (or Chrome menu <strong className="text-white">⋮ → Install app</strong>). Android installs a full-screen launcher icon with no address bar.
+            </p>
+          </div>
+          <div className="bg-[#050706] border border-[#1A241E] rounded-md p-4 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-black text-white">2. Downloadable Hosted .APK File</p>
+              <a
+                href="https://www.pwabuilder.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[#00C853] font-black hover:underline shrink-0"
+              >
+                PWABuilder
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <p className="text-zinc-400 leading-relaxed">
+              Paste your <strong className="text-zinc-200">Hosted App URL</strong> into PWABuilder, click{' '}
+              <strong className="text-white">Package for Stores → Android</strong>, and download the signed{' '}
+              <strong className="text-[#00C853]">.apk</strong>. Every trade strategy &amp; update stays synced live from your hosted server.
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* Deriv API & OAuth Connection Settings */}
       <form
         onSubmit={handleSaveConnection}

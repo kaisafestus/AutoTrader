@@ -8,7 +8,7 @@ import type { MarketSignal, NavTab, OverUnderMode, SignalStrategyKey } from '../
 interface AISignalsPanelProps {
   onNavigate: (
     tab: NavTab,
-    opts?: { symbol?: string; evenOddSide?: 'even' | 'odd'; overUnderMode?: OverUnderMode }
+    opts?: { symbol?: string; evenOddSide?: 'even' | 'odd' | 'switch'; overUnderMode?: OverUnderMode }
   ) => void;
 }
 
@@ -16,6 +16,7 @@ const FILTER_TABS: Array<{ key: 'all' | SignalStrategyKey; label: string }> = [
   { key: 'all', label: 'All Signals' },
   { key: 'even', label: 'Even' },
   { key: 'odd', label: 'Odd' },
+  { key: 'evn-switch', label: 'Evn Switch' },
   { key: 'auto-trader', label: 'Auto Trader' },
   { key: 'over1', label: 'Over 1' },
   { key: 'under8', label: 'Under 8' },
@@ -66,6 +67,8 @@ export const AISignalsPanel: React.FC<AISignalsPanelProps> = ({ onNavigate }) =>
   const handleOpen = (sig: MarketSignal) => {
     if (sig.strategyKey === 'even' || sig.strategyKey === 'odd') {
       onNavigate('even-odd', { symbol: sig.symbol, evenOddSide: sig.strategyKey });
+    } else if (sig.strategyKey === 'evn-switch') {
+      onNavigate('even-odd', { symbol: sig.symbol, evenOddSide: 'switch' });
     } else if (sig.strategyKey === 'auto-trader') {
       onNavigate('auto-trader', { symbol: sig.symbol });
     } else {
