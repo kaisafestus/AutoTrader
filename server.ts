@@ -57,7 +57,22 @@ function base64Url(buf: Buffer): string {
     .replace(/=+$/g, '');
 }
 
-function getCallbackUrl(): string {
+function getCallbackUrl(req?: express.Request): string {
+  if (req) {
+    const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim();
+    if (
+      forwardedHost &&
+      !forwardedHost.startsWith('localhost') &&
+      !forwardedHost.startsWith('127.0.0.1')
+    ) {
+      const proto = String(req.headers['x-forwarded-proto'] || (req.secure ? 'https' : 'https'))
+        .split(',')[0]
+        .trim();
+      return `${proto}://${forwardedHost}/callback`;
+    }
+  }
   const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
   return appUrl ? `${appUrl}/callback` : `http://localhost:${PORT}/callback`;
 }
@@ -129,7 +144,7 @@ function verifySameOrigin(req: express.Request): boolean {
   return req.headers['x-requested-with'] === 'NeoTrades';
 }
 
-function buildDerivOAuthUrl(): string {
+function buildDerivOAuthUrl(req?: express.Request): string {
   pruneStores();
   const isNumeric = /^\d+$/.test(DEFAULT_DERIV_APP_ID);
 
@@ -142,7 +157,7 @@ function buildDerivOAuthUrl(): string {
     return `https://oauth.deriv.com/oauth2/authorize?${params.toString()}`;
   }
 
-  const redirectUri = getCallbackUrl();
+  const redirectUri = getCallbackUrl(req);
   const state = crypto.randomBytes(16).toString('hex');
   const codeVerifier = base64Url(crypto.randomBytes(48));
   const codeChallenge = base64Url(crypto.createHash('sha256').update(codeVerifier).digest());
@@ -207,13 +222,15 @@ async function startServer() {
   });
 
   // Direct OAuth entry point: redirects user directly to Deriv login & authorization
-  app.get('/api/deriv/oauth-start', (_req, res) => {
-    const url = buildDerivOAuthUrl();
+  app.get('/api/deriv/oauth-start', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const url = buildDerivOAuthUrl(req);
     res.redirect(url);
   });
 
-  app.get('/api/deriv/oauth-url', (_req, res) => {
-    res.json({ url: '/api/deriv/oauth-start' });
+  app.get('/api/deriv/oauth-url', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ url: buildDerivOAuthUrl(req) });
   });
 
   // Retrieve safe account summaries for the current HttpOnly Deriv session

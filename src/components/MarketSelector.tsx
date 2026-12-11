@@ -21,7 +21,7 @@ const StaticMarketSelect = memo<{
       id="market-select"
       value={selectedSymbol}
       onChange={(e) => onSelectSymbol(e.target.value)}
-      className="bg-[#050706] border border-[#26352B] text-white text-sm font-bold rounded-md px-3 py-2 focus:outline-none focus:border-[#00C853] max-w-full"
+      className="w-full sm:w-auto min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#26352B] text-white text-base sm:text-sm font-bold rounded-md px-3 py-2 focus:outline-none focus:border-[#00C853]"
     >
       {MARKET_CATEGORIES.map((cat) => (
         <optgroup key={cat} label={cat} className="bg-[#0B100D] text-zinc-300">
@@ -47,24 +47,27 @@ export const MarketSelector: React.FC<MarketSelectorProps> = ({
   const activeMarket = markets[selectedSymbol];
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3">
-      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-        <label htmlFor="market-select" className="text-xs font-black text-zinc-400 whitespace-nowrap">
-          Market
-        </label>
-        <StaticMarketSelect
-          selectedSymbol={selectedSymbol}
-          onSelectSymbol={onSelectSymbol}
-        />
+    <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <label htmlFor="market-select" className="text-xs font-black text-zinc-400 whitespace-nowrap shrink-0">
+            Market
+          </label>
+          <div className="flex-1 sm:flex-initial min-w-0">
+            <StaticMarketSelect
+              selectedSymbol={selectedSymbol}
+              onSelectSymbol={onSelectSymbol}
+            />
+          </div>
+          {activeMarket?.formattedQuote && activeMarket.formattedQuote !== '—' && (
+            <span className="xl:hidden text-xs font-mono font-black tabular-nums text-[#00C853] whitespace-nowrap shrink-0">
+              {activeMarket.formattedQuote}
+            </span>
+          )}
+        </div>
 
-        {activeMarket?.formattedQuote && activeMarket.formattedQuote !== '—' && (
-          <span className="xl:hidden text-xs font-mono font-black tabular-nums text-[#00C853] whitespace-nowrap">
-            {activeMarket.formattedQuote}
-          </span>
-        )}
-
-        {/* Quick select buttons for popular Volatility (1s) indices */}
-        <div className="hidden xl:flex items-center gap-1">
+        {/* Quick select buttons for popular Volatility (1s) indices (scrollable on phones) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 xl:pb-0">
           {['1HZ10V', '1HZ25V', '1HZ50V', '1HZ75V', '1HZ100V', 'R_100'].map((sym) => {
             const active = selectedSymbol === sym;
             const st = markets[sym];
@@ -89,15 +92,15 @@ export const MarketSelector: React.FC<MarketSelectorProps> = ({
       </div>
 
       {showTickWindow && (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between sm:justify-start gap-2 pt-2 border-t border-[#17201A] xl:pt-0 xl:border-t-0 shrink-0">
           <span className="text-xs font-bold text-zinc-400 whitespace-nowrap">Ticks</span>
-          <div className="flex items-center bg-[#050706] border border-[#1E2A22] rounded-md p-0.5">
+          <div className="flex items-center bg-[#050706] border border-[#1E2A22] rounded-md p-0.5 overflow-x-auto">
             {TICK_WINDOW_OPTIONS.map((w) => (
               <button
                 key={w}
                 type="button"
                 onClick={() => updateSettings({ tickWindow: w })}
-                className={`px-2 py-1 text-xs font-mono font-bold rounded-sm transition-colors tabular-nums ${
+                className={`px-2.5 sm:px-2 py-1 text-xs font-mono font-bold rounded-sm transition-colors tabular-nums ${
                   settings.tickWindow === w
                     ? 'bg-[#00C853] text-black font-black'
                     : 'text-zinc-400 hover:text-white'

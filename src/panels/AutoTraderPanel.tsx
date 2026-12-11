@@ -240,14 +240,16 @@ export const AutoTraderPanel: React.FC<AutoTraderPanelProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 mt-4">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5 mt-4">
           {AUTO_TRADER_SEQUENCE.map((step, idx) => {
             const st = stepStates[idx];
             const pnl = stepProfits[idx];
             return (
               <div
                 key={step.stepNumber}
-                className={`rounded-md p-3.5 border transition-colors ${
+                className={`rounded-md p-3 sm:p-3.5 border transition-colors ${
+                  idx === 4 ? 'col-span-2 sm:col-span-1' : ''
+                } ${
                   st === 'running'
                     ? 'bg-[#0F2417] border-[#00C853]'
                     : st === 'won'
@@ -292,39 +294,86 @@ export const AutoTraderPanel: React.FC<AutoTraderPanelProps> = ({
         </div>
       </section>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Left: Live Market Chart + Scanner Table */}
-        <div className="xl:col-span-8 space-y-5">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <span className="text-sm font-black text-white">
-                {MARKET_BY_SYMBOL[viewSymbol]?.name || viewSymbol}
-              </span>
-              <span
-                className={`text-xs font-black font-mono ${
-                  viewEval.isValid ? 'text-[#00C853]' : 'text-[#EF4444]'
-                }`}
-              >
-                {viewEval.reason}
-              </span>
-            </div>
-            <DigitBarChart
-              analysis={viewAnalysis}
-              lastDigit={viewMarket?.lastDigit ?? null}
-              recentDigits={viewMarket?.digits ?? []}
-              formattedQuote={viewMarket?.formattedQuote ?? '—'}
-              direction={viewMarket?.direction ?? 'flat'}
-              compact
-            />
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5 items-start">
+        {/* Top-Left on Desktop / 1st on Mobile: Live Market Chart */}
+        <div className="order-1 xl:col-start-1 xl:col-span-8 xl:row-start-1 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <span className="text-sm font-black text-white">
+              {MARKET_BY_SYMBOL[viewSymbol]?.name || viewSymbol}
+            </span>
+            <span
+              className={`text-xs font-black font-mono ${
+                viewEval.isValid ? 'text-[#00C853]' : 'text-[#EF4444]'
+              }`}
+            >
+              {viewEval.reason}
+            </span>
           </div>
+          <DigitBarChart
+            analysis={viewAnalysis}
+            lastDigit={viewMarket?.lastDigit ?? null}
+            recentDigits={viewMarket?.digits ?? []}
+            formattedQuote={viewMarket?.formattedQuote ?? '—'}
+            direction={viewMarket?.direction ?? 'flat'}
+            compact
+          />
+        </div>
 
-          {/* All Deriv Markets Scanner Table */}
+        {/* Bottom-Left on Desktop / 3rd on Mobile: Scanner Table / Cards */}
+        <div className="order-3 xl:col-start-1 xl:col-span-8 xl:row-start-2">
+          {/* All Deriv Markets Scanner */}
           <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#1A241E] flex items-center justify-between">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-[#1A241E] flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-black text-white">Scanner — Market Qualification</h3>
-              <span className="text-xs text-zinc-500">Click any row to inspect or lock</span>
+              <span className="text-xs text-zinc-500">Tap any row to inspect or lock</span>
             </div>
-            <div className="overflow-x-auto max-h-[340px]">
+
+            {/* Mobile Scanner Cards */}
+            <div className="md:hidden divide-y divide-[#17201A] max-h-[300px] overflow-y-auto">
+              {scannedMarkets.map(({ market: m, state, eval: ev }) => {
+                const selected = m.symbol === viewSymbol;
+                return (
+                  <button
+                    key={`m-${m.symbol}`}
+                    type="button"
+                    disabled={isRunning}
+                    onClick={() => {
+                      if (!isRunning) onSelectSymbol(m.symbol);
+                    }}
+                    className={`w-full text-left px-4 py-3 flex items-center justify-between gap-2 transition-colors ${
+                      selected ? 'bg-[#102016]' : 'hover:bg-[#101813]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-white truncate">{m.name}</p>
+                      <p className="text-[11px] font-mono text-zinc-400 mt-0.5 flex items-center gap-2">
+                        <span className={ev.greenNotOn01 ? 'text-[#00C853]' : 'text-[#EF4444]'}>
+                          G:#{ev.greenDigit}
+                        </span>
+                        <span className={ev.blueNotOn89 ? 'text-[#3B82F6]' : 'text-[#EF4444]'}>
+                          B:#{ev.blueDigit}
+                        </span>
+                        <span>Tick #{state?.lastDigit ?? '—'}</span>
+                      </p>
+                    </div>
+                    <span
+                      className={`text-xs font-mono font-black shrink-0 ${
+                        ev.isValid ? 'text-[#00C853]' : 'text-zinc-500'
+                      }`}
+                    >
+                      {state?.digits.length < 20
+                        ? 'LOAD'
+                        : ev.isValid
+                        ? 'VALID'
+                        : 'SKIP'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Desktop Scanner Table */}
+            <div className="hidden md:block overflow-x-auto max-h-[340px]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E] sticky top-0">
                   <tr>
@@ -392,9 +441,9 @@ export const AutoTraderPanel: React.FC<AutoTraderPanelProps> = ({
           </div>
         </div>
 
-        {/* Right: Controls & Execution Log */}
-        <div className="xl:col-span-4 space-y-5">
-          <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-5 space-y-4">
+        {/* Right on Desktop / 2nd on Mobile: Controls & Execution Log */}
+        <div className="order-2 xl:col-start-9 xl:col-span-4 xl:row-start-1 xl:row-span-2 space-y-4 sm:space-y-5">
+          <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-5 space-y-4">
             <h3 className="text-base font-black text-white">Auto Trader Controls</h3>
 
             <div className="space-y-2.5 text-xs">
@@ -430,7 +479,7 @@ export const AutoTraderPanel: React.FC<AutoTraderPanelProps> = ({
                   disabled={isRunning}
                   value={stake}
                   onChange={(e) => setStake(Math.max(0.35, Number(e.target.value) || 1))}
-                  className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                  className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
                 />
               </div>
               <div>
@@ -443,7 +492,7 @@ export const AutoTraderPanel: React.FC<AutoTraderPanelProps> = ({
                   disabled={isRunning}
                   value={duration}
                   onChange={(e) => setDuration(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
-                  className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                  className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
                 />
               </div>
               <div>
@@ -455,7 +504,7 @@ export const AutoTraderPanel: React.FC<AutoTraderPanelProps> = ({
                   disabled={isRunning}
                   value={takeProfit}
                   onChange={(e) => setTakeProfit(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                  className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
                 />
               </div>
               <div>
@@ -467,7 +516,7 @@ export const AutoTraderPanel: React.FC<AutoTraderPanelProps> = ({
                   disabled={isRunning}
                   value={stopLoss}
                   onChange={(e) => setStopLoss(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                  className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
                 />
               </div>
             </div>
@@ -503,10 +552,43 @@ export const AutoTraderPanel: React.FC<AutoTraderPanelProps> = ({
       {/* Auto Trader Completed Trades */}
       {autoTrades.length > 0 && (
         <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#1A241E]">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-[#1A241E]">
             <h3 className="text-sm font-black text-white">Auto Trader Execution History</h3>
           </div>
-          <div className="overflow-x-auto">
+
+          {/* Mobile History Cards */}
+          <div className="md:hidden divide-y divide-[#17201A]">
+            {autoTrades.map((t) => (
+              <div key={`m-${t.id}`} className="px-4 py-3 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-black text-white truncate">
+                    {MARKET_BY_SYMBOL[t.symbol]?.shortName || t.symbol} ·{' '}
+                    {getContractLabel(t.contractType, t.barrier)}
+                  </p>
+                  <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                    Exit #{t.exitDigit ?? '—'} · ${t.stake.toFixed(2)} ·{' '}
+                    {new Date(t.timestamp).toLocaleTimeString()}
+                  </p>
+                </div>
+                <span
+                  className={`font-mono tabular-nums font-black shrink-0 ${
+                    t.status === 'won'
+                      ? 'text-[#00C853]'
+                      : t.status === 'lost' || t.status === 'error'
+                      ? 'text-[#EF4444]'
+                      : 'text-[#FACC15]'
+                  }`}
+                >
+                  {t.status === 'open'
+                    ? 'OPEN'
+                    : `${t.profit >= 0 ? '+' : ''}$${t.profit.toFixed(2)}`}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop History Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">
                 <tr>

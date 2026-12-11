@@ -53,7 +53,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({ open, onClose })
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Activity">
       <div className="fixed inset-0 bg-black/60" onClick={onClose} />
 
-      <aside className="relative z-10 w-full max-w-[390px] h-full bg-[#070A08] border-l border-[#1E2A22] flex flex-col">
+      <aside className="relative z-10 w-full max-w-[390px] h-dvh bg-[#070A08] border-l border-[#1E2A22] flex flex-col">
         {/* Drawer Header */}
         <div className="h-14 sm:h-16 px-4 border-b border-[#1A241E] flex items-center justify-between gap-2 shrink-0">
           <h2 className="text-base font-black text-white tracking-tight">Activity</h2>
@@ -334,7 +334,7 @@ export const ActivityDrawer: React.FC<ActivityDrawerProps> = ({ open, onClose })
         </div>
 
         {/* Classic Deriv-Style Pinned Bottom Stats Grid */}
-        <div className="border-t border-[#1E2A22] bg-[#0B100D] p-4 shrink-0 space-y-3">
+        <div className="border-t border-[#1E2A22] bg-[#0B100D] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shrink-0 space-y-3">
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="bg-[#050706] border border-[#1A241E] rounded-md py-2 px-2">
               <p className="text-[10px] font-bold text-zinc-400">No. of runs</p>

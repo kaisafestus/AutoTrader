@@ -94,7 +94,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onOpenConnect }) =
               step={0.5}
               value={settings.defaultStake}
               onChange={(e) => updateSettings({ defaultStake: Math.max(0.35, Number(e.target.value) || 1) })}
-              className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
             />
           </div>
           <div>
@@ -107,7 +107,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onOpenConnect }) =
               onChange={(e) =>
                 updateSettings({ defaultDuration: Math.max(1, Math.min(10, Number(e.target.value) || 1)) })
               }
-              className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
             />
           </div>
           <div>
@@ -115,7 +115,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onOpenConnect }) =
             <select
               value={settings.tickWindow}
               onChange={(e) => updateSettings({ tickWindow: Number(e.target.value) })}
-              className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
             >
               {TICK_WINDOW_OPTIONS.map((w) => (
                 <option key={w} value={w}>
@@ -132,7 +132,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onOpenConnect }) =
               step={1}
               value={settings.takeProfit}
               onChange={(e) => updateSettings({ takeProfit: Math.max(0, Number(e.target.value) || 0) })}
-              className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
             />
           </div>
           <div>
@@ -143,7 +143,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onOpenConnect }) =
               step={1}
               value={settings.stopLoss}
               onChange={(e) => updateSettings({ stopLoss: Math.max(0, Number(e.target.value) || 0) })}
-              className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
             />
           </div>
           <div>
@@ -156,7 +156,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onOpenConnect }) =
               onChange={(e) =>
                 updateSettings({ cooldownTicks: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })
               }
-              className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
             />
           </div>
         </div>

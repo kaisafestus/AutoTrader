@@ -42,6 +42,18 @@ const NAV_ITEMS: Array<{
   { id: 'profile', label: 'Profile', icon: User },
 ];
 
+const MOBILE_BAR_ITEMS: Array<{
+  id: NavTab;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+}> = [
+  { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+  { id: 'even-odd', label: 'Even/Odd', icon: Binary },
+  { id: 'auto-trader', label: 'Auto', icon: Bot },
+  { id: 'over-under', label: 'O/U', icon: ArrowUpDown },
+  { id: 'ai-signals', label: 'Signals', icon: Radar },
+];
+
 const NeoTradesShell: React.FC = () => {
   const {
     wsStatus,
@@ -84,7 +96,7 @@ const NeoTradesShell: React.FC = () => {
   const shownBalance = isAuthorized ? balance : paperBalance;
 
   return (
-    <div className="min-h-screen bg-[#050706] text-white flex">
+    <div className="min-h-screen w-full overflow-x-clip bg-[#050706] text-white flex">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 bg-[#070A08] border-r border-[#1A241E] z-30">
         {/* Brand */}
@@ -211,29 +223,29 @@ const NeoTradesShell: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-60 flex flex-col min-w-0">
         {/* Single-Row Top Bar */}
-        <header className="sticky top-0 z-20 h-14 sm:h-16 bg-[#070A08]/95 backdrop-blur-sm border-b border-[#1A241E] px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 h-14 sm:h-16 bg-[#070A08]/95 backdrop-blur-sm border-b border-[#1A241E] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 text-zinc-300 hover:text-white"
+              className="lg:hidden p-2 -ml-1.5 text-zinc-300 hover:text-white rounded-md"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-lg sm:text-xl font-black tracking-tight text-white truncate">
+            <h1 className="text-base sm:text-xl font-black tracking-tight text-white truncate">
               {activeNavMeta.label}
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
             {/* Clean unboxed balance readout */}
             <button
               type="button"
               onClick={() => setConnectOpen(true)}
-              className="text-right leading-tight whitespace-nowrap shrink-0 hover:opacity-90"
+              className="text-right leading-tight whitespace-nowrap shrink-0 hover:opacity-90 py-1"
             >
-              <p className="font-mono tabular-nums text-sm sm:text-base font-black text-white">
+              <p className="font-mono tabular-nums text-xs sm:text-base font-black text-white">
                 {shownBalance.toLocaleString('en-US', {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
@@ -249,9 +261,10 @@ const NeoTradesShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setActivityDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 bg-[#0F1612] hover:bg-[#16221B] border border-[#243329] hover:border-[#00C853] text-white text-xs font-black rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-2.5 sm:px-3.5 py-2 bg-[#0F1612] hover:bg-[#16221B] border border-[#243329] hover:border-[#00C853] text-white text-xs font-black rounded-md transition-colors whitespace-nowrap shrink-0"
+              aria-label="Open Activity"
             >
-              <Activity className="w-3.5 h-3.5 text-[#00C853]" />
+              <Activity className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#00C853]" />
               <span className="hidden sm:inline">Activity</span>
             </button>
 
@@ -259,16 +272,16 @@ const NeoTradesShell: React.FC = () => {
             <button
               type="button"
               onClick={() => openCashier('deposit')}
-              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 bg-[#00C853] hover:bg-[#16A34A] text-black text-xs font-black rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-2.5 sm:px-4 py-2 bg-[#00C853] hover:bg-[#16A34A] text-black text-xs font-black rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <Wallet className="w-3.5 h-3.5" />
-              Cashier
+              <span>Cashier</span>
             </button>
           </div>
         </header>
 
         {/* Active Panel Content */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-6 pb-24 lg:pb-6 max-w-[1440px] w-full mx-auto">
           {activeTab === 'dashboard' && (
             <DashboardPanel
               selectedSymbol={selectedSymbol}
@@ -311,6 +324,44 @@ const NeoTradesShell: React.FC = () => {
           )}
         </main>
       </div>
+
+      {/* Mobile Sticky Bottom Tab Navigation */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#070A08]/95 backdrop-blur-md border-t border-[#1A241E] pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-6 h-14">
+          {MOBILE_BAR_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNavigate(item.id)}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-black transition-colors ${
+                  active ? 'text-[#00C853]' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate max-w-full px-0.5">{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-black transition-colors ${
+              activeTab === 'settings' || activeTab === 'activity' || activeTab === 'profile'
+                ? 'text-[#00C853]'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Menu className="w-4 h-4 shrink-0" />
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
 
       {/* Modals & Drawers */}
       <ActivityDrawer

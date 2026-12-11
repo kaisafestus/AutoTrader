@@ -1175,15 +1175,49 @@ export const DerivProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       inIframe = true;
     }
 
-    if (!inIframe) {
-      window.location.assign('/api/deriv/oauth-start');
+    if (inIframe) {
+      const popup = window.open('about:blank', 'deriv_oauth_popup', 'width=560,height=720');
+      if (!popup) {
+        setAuthError(
+          'Popup was blocked by your browser. Allow popups for this site and click Continue to Deriv again.'
+        );
+        return;
+      }
+
+      fetch('/api/deriv/oauth-url', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error('OAuth URL request failed'))))
+        .then((data: { url?: string }) => {
+          if (data?.url && data.url.startsWith('https://')) {
+            popup.location.href = data.url;
+          } else {
+            popup.close();
+            setAuthError('Unable to start Deriv sign-in. Please try again.');
+          }
+        })
+        .catch(() => {
+          try {
+            popup.close();
+          } catch {
+            // ignore
+          }
+          setAuthError('Unable to reach authentication server. Please try again.');
+        });
       return;
     }
 
-    const popup = window.open('/api/deriv/oauth-start', 'deriv_oauth_popup', 'width=560,height=720');
-    if (!popup) {
-      setAuthError('Popup was blocked by your browser. Allow popups for this site and click Continue to Deriv again.');
-    }
+    // Mobile browser / standalone PWA: fetch direct Deriv OAuth URL and navigate straight there
+    fetch('/api/deriv/oauth-url', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('OAuth URL request failed'))))
+      .then((data: { url?: string }) => {
+        if (data?.url && data.url.startsWith('https://')) {
+          window.location.assign(data.url);
+        } else {
+          setAuthError('Unable to start Deriv sign-in. Please try again.');
+        }
+      })
+      .catch(() => {
+        setAuthError('Unable to reach authentication server. Please try again.');
+      });
   }, []);
 
   const disconnectAccount = useCallback(async () => {

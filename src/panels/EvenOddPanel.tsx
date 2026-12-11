@@ -385,9 +385,9 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
     <div className="space-y-5">
       <MarketSelector selectedSymbol={selectedSymbol} onSelectSymbol={onSelectSymbol} />
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Left: Live 4-Color Digit Chart + Moving Tick Cursor */}
-        <div className="xl:col-span-8 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5 items-start">
+        {/* Top-Left on Desktop / 1st on Mobile: Live 4-Color Digit Chart + Moving Tick Cursor */}
+        <div className="order-1 xl:col-start-1 xl:col-span-8 xl:row-start-1">
           <DigitBarChart
             analysis={analysis}
             lastDigit={market?.lastDigit ?? null}
@@ -396,8 +396,10 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
             direction={market?.direction ?? 'flat'}
             entryDigits={side === 'switch' ? [] : [evaluation.entryDigit]}
           />
+        </div>
 
-          {/* Strategy Alignment Checklist */}
+        {/* Bottom-Left on Desktop / 3rd on Mobile: Strategy Alignment Checklist */}
+        <div className="order-3 xl:col-start-1 xl:col-span-8 xl:row-start-2 space-y-4">
           {side === 'switch' ? (
             <div className="space-y-4">
               {/* Evn Switch Pattern Conditions */}
@@ -568,7 +570,53 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
                     Live buffer · auto-updated each tick
                   </span>
                 </div>
-                <div className="overflow-x-auto">
+                {/* Mobile Pattern Cards */}
+                <div className="md:hidden divide-y divide-[#17201A]">
+                  {switchEval.topPatterns.length === 0 ? (
+                    <p className="py-5 px-4 text-center text-xs text-zinc-500">
+                      Collecting live ticks to register recurring sequences...
+                    </p>
+                  ) : (
+                    switchEval.topPatterns.map((p) => (
+                      <div
+                        key={`m-${p.pattern}`}
+                        className={`px-4 py-3 flex items-center justify-between gap-2 text-xs ${
+                          p.isLiveMatch ? 'bg-[#081A10]' : ''
+                        }`}
+                      >
+                        <div>
+                          <div className="font-mono font-black text-white flex items-center gap-2">
+                            <span>{formatParityPattern(p.pattern)}</span>
+                            <span className="text-zinc-500 font-normal">{p.seen}×</span>
+                            {p.isLiveMatch && (
+                              <span className="text-[10px] text-[#00C853] font-sans">ACTIVE</span>
+                            )}
+                          </div>
+                          <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                            Next E: <span className="text-[#4ADE80]">{p.evenPct.toFixed(1)}%</span> · O:{' '}
+                            <span className="text-[#F87171]">{p.oddPct.toFixed(1)}%</span>
+                          </p>
+                        </div>
+                        <span
+                          className={`font-mono font-black shrink-0 ${
+                            p.bias === 'even'
+                              ? 'text-[#00C853]'
+                              : p.bias === 'odd'
+                              ? 'text-[#FACC15]'
+                              : 'text-zinc-500'
+                          }`}
+                        >
+                          {p.bias === 'neutral'
+                            ? '50.0%'
+                            : `${p.bias.toUpperCase()} ${p.hitPct.toFixed(1)}%`}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Desktop Pattern Table */}
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">
                       <tr>
@@ -699,8 +747,8 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
           )}
         </div>
 
-        {/* Right: Auto Trader Controls */}
-        <div className="xl:col-span-4 bg-[#0B100D] border border-[#1E2A22] rounded-lg p-5 space-y-4">
+        {/* Right on Desktop / 2nd on Mobile: Auto Trader Controls */}
+        <div className="order-2 xl:col-start-9 xl:col-span-4 xl:row-start-1 xl:row-span-2 bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-black text-white">Even / Odd Bot</h3>
             <span className="font-mono text-xs font-black tabular-nums text-zinc-400">
@@ -721,7 +769,7 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
               type="button"
               disabled={autoRunning}
               onClick={() => setSide('even')}
-              className={`py-2 px-1 text-[11px] font-black rounded-sm transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] py-2 px-1 text-xs sm:text-[11px] font-black rounded-sm transition-colors whitespace-nowrap ${
                 side === 'even'
                   ? 'bg-[#00C853] text-black'
                   : 'text-zinc-400 hover:text-white'
@@ -733,7 +781,7 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
               type="button"
               disabled={autoRunning}
               onClick={() => setSide('odd')}
-              className={`py-2 px-1 text-[11px] font-black rounded-sm transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] py-2 px-1 text-xs sm:text-[11px] font-black rounded-sm transition-colors whitespace-nowrap ${
                 side === 'odd'
                   ? 'bg-[#00C853] text-black'
                   : 'text-zinc-400 hover:text-white'
@@ -745,7 +793,7 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
               type="button"
               disabled={autoRunning}
               onClick={() => setSide('switch')}
-              className={`py-2 px-1 text-[11px] font-black rounded-sm transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] py-2 px-1 text-xs sm:text-[11px] font-black rounded-sm transition-colors whitespace-nowrap ${
                 side === 'switch'
                   ? 'bg-[#00C853] text-black'
                   : 'text-zinc-400 hover:text-white'
@@ -765,7 +813,7 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
                 <select
                   value={switchFilterMode}
                   onChange={(e) => setSwitchFilterMode(e.target.value as EvnSwitchFilterMode)}
-                  className="w-full bg-[#0B100D] border border-[#243329] rounded-md px-2.5 py-1.5 text-xs font-black text-white focus:outline-none focus:border-[#00C853]"
+                  className="w-full min-h-[40px] sm:min-h-0 bg-[#0B100D] border border-[#243329] rounded-md px-2.5 py-2 sm:py-1.5 text-base sm:text-xs font-black text-white focus:outline-none focus:border-[#00C853]"
                 >
                   <option value="instant-switch">Instant 2-Row Switch (Every OO/EE)</option>
                   <option value="pattern-switch">Pattern + 2-Row Switch (Confirm OO/EE)</option>
@@ -806,7 +854,7 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
                 disabled={autoRunning}
                 value={stake}
                 onChange={(e) => setStake(Math.max(0.35, Number(e.target.value) || 1))}
-                className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
               />
             </div>
             <div>
@@ -819,7 +867,7 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
                 disabled={autoRunning}
                 value={duration}
                 onChange={(e) => setDuration(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
-                className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
               />
             </div>
             <div>
@@ -831,7 +879,7 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
                 disabled={autoRunning}
                 value={takeProfit}
                 onChange={(e) => setTakeProfit(Math.max(0, Number(e.target.value) || 0))}
-                className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
               />
             </div>
             <div>
@@ -843,7 +891,7 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
                 disabled={autoRunning}
                 value={stopLoss}
                 onChange={(e) => setStopLoss(Math.max(0, Number(e.target.value) || 0))}
-                className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
               />
             </div>
           </div>
@@ -860,7 +908,7 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
               disabled={autoRunning}
               value={martingale}
               onChange={(e) => setMartingale(Math.max(1, Math.min(5, Number(e.target.value) || 1)))}
-              className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
             />
           </div>
 
@@ -911,11 +959,50 @@ export const EvenOddPanel: React.FC<EvenOddPanelProps> = ({
 
       {/* Recent Even / Odd Trades */}
       <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#1A241E] flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#1A241E] flex items-center justify-between">
           <h3 className="text-sm font-black text-white">Even / Odd Trade History</h3>
           <span className="text-xs font-mono text-zinc-500">{panelTrades.length} records</span>
         </div>
-        <div className="overflow-x-auto">
+
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-[#17201A]">
+          {panelTrades.length === 0 ? (
+            <p className="py-6 text-center text-xs text-zinc-500">No Even / Odd trades yet.</p>
+          ) : (
+            panelTrades.map((t) => (
+              <div key={`m-${t.id}`} className="px-4 py-3 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-black text-white truncate">
+                    {MARKET_BY_SYMBOL[t.symbol]?.shortName || t.symbol} ·{' '}
+                    {getContractLabel(t.contractType, t.barrier)}
+                  </p>
+                  <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                    #{t.entryDigit ?? '—'} → #{t.exitDigit ?? '—'} · ${t.stake.toFixed(2)} ·{' '}
+                    {new Date(t.timestamp).toLocaleTimeString()}
+                  </p>
+                </div>
+                <span
+                  className={`font-mono tabular-nums font-black shrink-0 ${
+                    t.status === 'won'
+                      ? 'text-[#00C853]'
+                      : t.status === 'lost' || t.status === 'error'
+                      ? 'text-[#EF4444]'
+                      : 'text-[#FACC15]'
+                  }`}
+                >
+                  {t.status === 'open'
+                    ? 'OPEN'
+                    : t.status === 'error'
+                    ? 'ERR'
+                    : `${t.profit >= 0 ? '+' : ''}$${t.profit.toFixed(2)}`}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">
               <tr>

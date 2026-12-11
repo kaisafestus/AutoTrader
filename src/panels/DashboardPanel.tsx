@@ -76,8 +76,8 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
   return (
     <div className="space-y-6">
       {/* Deriv-style Wallet / Account Status Card */}
-      <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+      <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-6">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 sm:gap-6">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-zinc-400">
               <span
@@ -97,14 +97,14 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
               <span>{activeCurrency}</span>
             </div>
 
-            <div className="flex items-baseline gap-3">
-              <h2 className="text-4xl sm:text-5xl font-black font-display tabular-nums tracking-tight text-white">
+            <div className="flex items-baseline gap-2.5 sm:gap-3">
+              <h2 className="text-3xl sm:text-5xl font-black font-display tabular-nums tracking-tight text-white">
                 {displayBalance.toLocaleString('en-US', {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
                 })}
               </h2>
-              <span className="text-base font-black text-[#00C853]">{activeCurrency}</span>
+              <span className="text-sm sm:text-base font-black text-[#00C853]">{activeCurrency}</span>
             </div>
 
             <p className="text-xs font-mono tabular-nums text-zinc-500">
@@ -112,11 +112,11 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => onOpenCashier('deposit')}
-              className="inline-flex items-center gap-2 px-5 py-3 bg-[#00C853] hover:bg-[#16A34A] text-black text-sm font-black rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-0 px-4 sm:px-5 py-2.5 sm:py-3 bg-[#00C853] hover:bg-[#16A34A] text-black text-sm font-black rounded-md transition-colors whitespace-nowrap"
             >
               <ArrowDownLeft className="w-4 h-4" />
               Deposit
@@ -124,7 +124,7 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
             <button
               type="button"
               onClick={() => onOpenCashier('withdraw')}
-              className="inline-flex items-center gap-2 px-5 py-3 bg-[#121B15] hover:bg-[#1A261E] border border-[#2A3B30] text-white text-sm font-black rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-0 px-4 sm:px-5 py-2.5 sm:py-3 bg-[#121B15] hover:bg-[#1A261E] border border-[#2A3B30] text-white text-sm font-black rounded-md transition-colors whitespace-nowrap"
             >
               <ArrowUpRight className="w-4 h-4" />
               Withdraw
@@ -133,7 +133,7 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
               <button
                 type="button"
                 onClick={() => void topUpVirtualAccount()}
-                className="inline-flex items-center gap-1.5 px-4 py-3 bg-[#050706] hover:bg-[#121B15] border border-[#1E2A22] text-zinc-300 text-xs font-black rounded-md transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-0 px-3.5 sm:px-4 py-2.5 sm:py-3 bg-[#050706] hover:bg-[#121B15] border border-[#1E2A22] text-zinc-300 text-xs font-black rounded-md transition-colors whitespace-nowrap"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Reset Demo
@@ -142,7 +142,9 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
             <button
               type="button"
               onClick={onOpenConnect}
-              className="inline-flex items-center gap-1.5 px-4 py-3 bg-[#050706] hover:bg-[#121B15] border border-[#1E2A22] text-zinc-200 text-xs font-black rounded-md transition-colors whitespace-nowrap"
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-0 px-3.5 sm:px-4 py-2.5 sm:py-3 bg-[#050706] hover:bg-[#121B15] border border-[#1E2A22] text-zinc-200 text-xs font-black rounded-md transition-colors whitespace-nowrap ${
+                !isAuthorized || isVirtual ? '' : 'col-span-2 sm:col-span-1'
+              }`}
             >
               <Link2 className="w-3.5 h-3.5 text-[#00C853]" />
               {isAuthorized ? 'Switch / Auth' : 'Connect Deriv'}
@@ -152,8 +154,8 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
 
         {/* Linked Real / Demo account switcher strip when authorized */}
         {accountList.length > 1 && (
-          <div className="mt-5 pt-4 border-t border-[#1A241E] flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-zinc-500 mr-1">Deriv Accounts:</span>
+          <div className="mt-5 pt-4 border-t border-[#1A241E] flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+            <span className="text-xs font-bold text-zinc-500 mr-1 whitespace-nowrap shrink-0">Deriv Accounts:</span>
             {accountList.map((acct) => {
               const isCurrent = acct.loginid === activeLoginId;
               return (
@@ -165,7 +167,7 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
                     const ok = await switchAccount(acct.loginid);
                     if (!ok) onOpenConnect();
                   }}
-                  className={`px-3 py-1.5 text-xs font-mono font-bold rounded-md border transition-colors whitespace-nowrap ${
+                  className={`px-3 py-1.5 text-xs font-mono font-bold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                     isCurrent
                       ? 'bg-[#00C853] text-black border-[#00C853] font-black'
                       : 'bg-[#050706] text-zinc-300 border-[#1E2A22] hover:border-[#00C853]'
@@ -181,10 +183,10 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
 
       {/* 4-column Session KPI Strip */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4">
+        <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3.5 sm:p-4">
           <p className="text-xs font-bold text-zinc-400">Session Net P&L</p>
           <p
-            className={`mt-1.5 text-2xl sm:text-3xl font-black font-mono tabular-nums ${
+            className={`mt-1.5 text-xl sm:text-3xl font-black font-mono tabular-nums ${
               sessionProfit > 0
                 ? 'text-[#00C853]'
                 : sessionProfit < 0
@@ -195,23 +197,23 @@ export const DashboardPanel: React.FC<DashboardPanelProps> = ({
             {sessionProfit >= 0 ? '+' : ''}${sessionProfit.toFixed(2)}
           </p>
         </div>
-        <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4">
+        <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3.5 sm:p-4">
           <p className="text-xs font-bold text-zinc-400">Win Rate</p>
-          <p className="mt-1.5 text-2xl sm:text-3xl font-black font-mono tabular-nums text-white">
+          <p className="mt-1.5 text-xl sm:text-3xl font-black font-mono tabular-nums text-white">
             {winRate}%
           </p>
         </div>
-        <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4">
+        <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3.5 sm:p-4">
           <p className="text-xs font-bold text-zinc-400">Won / Lost</p>
-          <p className="mt-1.5 text-2xl sm:text-3xl font-black font-mono tabular-nums text-white">
+          <p className="mt-1.5 text-xl sm:text-3xl font-black font-mono tabular-nums text-white">
             <span className="text-[#00C853]">{sessionWins}</span>
             <span className="text-zinc-600 mx-1">/</span>
             <span className="text-[#EF4444]">{sessionLosses}</span>
           </p>
         </div>
-        <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4">
+        <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3.5 sm:p-4">
           <p className="text-xs font-bold text-zinc-400">Active AI Signals</p>
-          <p className="mt-1.5 text-2xl sm:text-3xl font-black font-mono tabular-nums text-[#00C853]">
+          <p className="mt-1.5 text-xl sm:text-3xl font-black font-mono tabular-nums text-[#00C853]">
             {signals.length}
           </p>
         </div>

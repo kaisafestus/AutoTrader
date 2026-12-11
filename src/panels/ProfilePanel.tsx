@@ -61,24 +61,24 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Header Profile Card */}
-      <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-lg bg-[#00C853] text-black font-display font-black text-2xl flex items-center justify-center shrink-0">
+      <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 sm:gap-5">
+        <div className="flex items-center gap-3.5 sm:gap-4">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-lg bg-[#00C853] text-black font-display font-black text-xl sm:text-2xl flex items-center justify-center shrink-0">
             {fullName.slice(0, 2).toUpperCase()}
           </div>
-          <div>
-            <h2 className="text-2xl font-black text-white">{fullName}</h2>
-            <p className="text-xs font-mono text-zinc-400 mt-0.5">
+          <div className="min-w-0">
+            <h2 className="text-xl sm:text-2xl font-black text-white truncate">{fullName}</h2>
+            <p className="text-xs font-mono text-zinc-400 mt-0.5 break-all">
               {activeLoginId} · {isVirtual ? 'Deriv Demo Account' : 'Deriv Real Account'} ·{' '}
               <span className="text-[#00C853] font-black">
                 {balance.toFixed(2)} {activeCurrency}
               </span>
             </p>
-            <p className="text-xs text-zinc-500 mt-0.5">{profileSettings?.email || 'Email hidden'}</p>
+            <p className="text-xs text-zinc-500 mt-0.5 truncate">{profileSettings?.email || 'Email hidden'}</p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => onOpenCashier('deposit')}
@@ -106,7 +106,7 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({
       </section>
 
       {/* Personal Details from Deriv get_settings */}
-      <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-6 space-y-4">
+      <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-6 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-[#1A241E]">
           <h3 className="text-base font-black text-white">Personal Details</h3>
           <a
@@ -141,7 +141,7 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({
       </section>
 
       {/* Verification & Security Status */}
-      <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-6 space-y-4">
+      <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-6 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-[#1A241E]">
           <h3 className="text-base font-black text-white inline-flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#00C853]" />
@@ -184,7 +184,7 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({
 
       {/* Linked Deriv Accounts */}
       <section className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#1A241E]">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#1A241E]">
           <h3 className="text-base font-black text-white">Linked Deriv Accounts ({accountList.length})</h3>
         </div>
         <div className="divide-y divide-[#17201A]">
@@ -193,7 +193,7 @@ export const ProfilePanel: React.FC<ProfilePanelProps> = ({
             return (
               <div
                 key={acct.loginid}
-                className="flex items-center justify-between gap-3 px-6 py-3.5 text-xs"
+                className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 text-xs"
               >
                 <div>
                   <p className="font-mono font-black text-white">

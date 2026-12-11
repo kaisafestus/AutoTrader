@@ -110,13 +110,13 @@ export const AISignalsPanel: React.FC<AISignalsPanelProps> = ({ onNavigate }) =>
 
       {/* Filters Row */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 bg-[#0B100D] border border-[#1E2A22] rounded-md p-1">
+        <div className="flex items-center gap-1 overflow-x-auto sm:flex-wrap bg-[#0B100D] border border-[#1E2A22] rounded-md p-1">
           {FILTER_TABS.map((t) => (
             <button
               key={t.key}
               type="button"
               onClick={() => setFilter(t.key)}
-              className={`px-3 py-1.5 text-xs font-black rounded-sm transition-colors whitespace-nowrap tabular-nums ${
+              className={`px-3 py-1.5 text-xs font-black rounded-sm transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                 filter === t.key
                   ? 'bg-[#00C853] text-black'
                   : 'text-zinc-400 hover:text-white'
@@ -138,22 +138,82 @@ export const AISignalsPanel: React.FC<AISignalsPanelProps> = ({ onNavigate }) =>
             Entry tick active now
           </label>
 
-          <div className="relative flex-1 sm:w-56">
+          <div className="relative flex-1 min-w-[180px] sm:w-56">
             <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter market..."
-              className="w-full bg-[#0B100D] border border-[#1E2A22] rounded-md pl-8 pr-3 py-2 text-xs text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[40px] sm:min-h-0 bg-[#0B100D] border border-[#1E2A22] rounded-md pl-8 pr-3 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-[#00C853]"
             />
           </div>
         </div>
       </div>
 
-      {/* Signals Table */}
+      {/* Signals Container */}
       <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Signal Cards */}
+        <div className="md:hidden divide-y divide-[#17201A]">
+          {filteredSignals.length === 0 ? (
+            <p className="py-10 px-4 text-center text-sm text-zinc-500">
+              {loadedMarketsCount === 0
+                ? 'Connecting to Deriv WebSocket tick feeds...'
+                : 'No markets currently match the selected filter.'}
+            </p>
+          ) : (
+            filteredSignals.map((sig) => (
+              <div
+                key={`m-${sig.id}`}
+                className={`p-4 space-y-2.5 ${sig.entryNow ? 'bg-[#0D1E13]' : ''}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-black text-white">{sig.marketName}</span>
+                      <span className="text-xs font-black text-[#00C853]">{sig.strategyLabel}</span>
+                      {sig.entryNow && (
+                        <span className="text-[10px] font-mono font-black text-[#FACC15]">
+                          HIT NOW
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                      {sig.contractSummary} · Entry:{' '}
+                      <span className="text-[#FACC15] font-black">
+                        {sig.entryDigits.length > 0 ? sig.entryDigits.join(', ') : 'Instant'}
+                      </span>{' '}
+                      · Live:{' '}
+                      <span className={sig.entryNow ? 'text-[#00C853] font-black' : 'text-white font-black'}>
+                        {sig.lastDigit ?? '—'}
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpen(sig)}
+                    className="inline-flex items-center gap-1 px-3 py-2 bg-[#00C853] hover:bg-[#16A34A] text-black text-xs font-black rounded-md shrink-0"
+                  >
+                    Load
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <p className="text-zinc-400 truncate">{sig.summary}</p>
+                  <span className="font-mono tabular-nums shrink-0">
+                    <span className="text-[#00C853] font-black">{sig.greenDigit}</span>/
+                    <span className="text-[#3B82F6] font-black">{sig.blueDigit}</span>/
+                    <span className="text-[#FACC15] font-black">{sig.yellowDigit}</span>/
+                    <span className="text-[#EF4444] font-black">{sig.redDigit}</span>
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Signals Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">
               <tr>

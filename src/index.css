@@ -7,10 +7,20 @@
 }
 
 @layer base {
-  html {
+  html,
+  body {
     background-color: #050706;
     color: #f4f7f5;
     font-family: var(--roboto-bold);
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  select,
+  input,
+  a {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, h4, .font-heavy {

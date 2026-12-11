@@ -445,7 +445,7 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
       <MarketSelector selectedSymbol={selectedSymbol} onSelectSymbol={onSelectSymbol} />
 
       {/* 3-Strategy Mode Selector */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
         {MODE_OPTIONS.map((opt) => {
           const active = mode === opt.key;
           const ev = evaluateOverUnderStrategy(analysis, opt.key);
@@ -455,31 +455,33 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
               type="button"
               disabled={autoRunning}
               onClick={() => handleSelectMode(opt.key)}
-              className={`text-left p-4 rounded-lg border transition-colors ${
+              className={`text-left p-2.5 sm:p-4 rounded-lg border transition-colors ${
                 active
                   ? 'bg-[#0F2417] border-[#00C853]'
                   : 'bg-[#0B100D] border-[#1E2A22] hover:border-[#2E4235]'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-base font-black text-white font-display">{opt.label}</span>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-2">
+                <span className="text-sm sm:text-base font-black text-white font-display">
+                  {opt.label}
+                </span>
                 <span
-                  className={`text-[11px] font-mono font-black ${
+                  className={`text-[10px] sm:text-[11px] font-mono font-black ${
                     ev.isValid ? 'text-[#00C853]' : 'text-zinc-500'
                   }`}
                 >
                   {ev.isValid ? 'QUALIFIED' : 'WAIT'}
                 </span>
               </div>
-              <p className="text-xs text-zinc-400 mt-1">{opt.rule}</p>
+              <p className="hidden md:block text-xs text-zinc-400 mt-1">{opt.rule}</p>
             </button>
           );
         })}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Left: Digit Bar Chart with 10% Threshold Line */}
-        <div className="xl:col-span-8 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5 items-start">
+        {/* Top-Left on Desktop / 1st on Mobile: Digit Bar Chart with 10% Threshold Line */}
+        <div className="order-1 xl:col-start-1 xl:col-span-8 xl:row-start-1">
           <DigitBarChart
             analysis={analysis}
             lastDigit={market?.lastDigit ?? null}
@@ -490,8 +492,10 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
             selectedBarrier={Number(evaluation.barrier)}
             referenceLinePct={10}
           />
+        </div>
 
-          {/* Watched digits & Entry trigger breakdown */}
+        {/* Bottom-Left on Desktop / 3rd on Mobile: Breakdown & Cross-Market Scanner */}
+        <div className="order-3 xl:col-start-1 xl:col-span-8 xl:row-start-2 space-y-4">
           <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#1A241E]">
               <div>
@@ -569,7 +573,59 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
                 </button>
               )}
             </div>
-            <div className="overflow-x-auto max-h-[260px]">
+            {/* Mobile AI Market Scanner Cards */}
+            <div className="md:hidden divide-y divide-[#17201A] max-h-[300px] overflow-y-auto">
+              {scannedMarkets.map((row) => {
+                const isCurrent = row.symbol === selectedSymbol;
+                return (
+                  <button
+                    key={`m-${row.symbol}`}
+                    type="button"
+                    disabled={autoRunning}
+                    onClick={() => {
+                      if (!autoRunning) onSelectSymbol(row.symbol);
+                    }}
+                    className={`w-full text-left px-4 py-3 flex items-center justify-between gap-2 transition-colors ${
+                      isCurrent ? 'bg-[#102016]' : 'hover:bg-[#101813]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-white truncate">{row.name}</p>
+                      <p className="text-[11px] font-mono mt-0.5 flex flex-wrap gap-x-2">
+                        {row.eval.watchedPcts.map((w) => (
+                          <span key={w.digit} className={w.belowTen ? 'text-[#00C853]' : 'text-[#EF4444]'}>
+                            #{w.digit}:{w.pct.toFixed(1)}%
+                          </span>
+                        ))}
+                      </p>
+                    </div>
+                    <div className="text-right font-mono shrink-0">
+                      <p
+                        className={`text-xs font-black ${
+                          row.entryHitNow
+                            ? 'text-[#FACC15]'
+                            : row.eval.isValid
+                            ? 'text-[#00C853]'
+                            : 'text-zinc-500'
+                        }`}
+                      >
+                        {row.tickCount < 20
+                          ? 'LOAD'
+                          : row.entryHitNow
+                          ? 'ENTRY HIT'
+                          : row.eval.isValid
+                          ? 'QUALIFIED'
+                          : 'WAIT'}
+                      </p>
+                      <p className="text-[11px] text-zinc-400">Tick #{row.lastDigit ?? '—'}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Desktop AI Market Scanner Table */}
+            <div className="hidden md:block overflow-x-auto max-h-[260px]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E] sticky top-0">
                   <tr>
@@ -639,8 +695,8 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
           </div>
         </div>
 
-        {/* Right: Controls */}
-        <div className="xl:col-span-4 bg-[#0B100D] border border-[#1E2A22] rounded-lg p-5 space-y-4">
+        {/* Right on Desktop / 2nd on Mobile: Controls */}
+        <div className="order-2 xl:col-start-9 xl:col-span-4 xl:row-start-1 xl:row-span-2 bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-black text-white">{evaluation.label} Bot</h3>
             <span className="font-mono text-xs font-black tabular-nums text-zinc-400">
@@ -693,7 +749,7 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
                 disabled={autoRunning}
                 value={stake}
                 onChange={(e) => setStake(Math.max(0.35, Number(e.target.value) || 1))}
-                className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
               />
             </div>
             <div>
@@ -706,7 +762,7 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
                 disabled={autoRunning}
                 value={duration}
                 onChange={(e) => setDuration(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
-                className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
               />
             </div>
             <div>
@@ -718,7 +774,7 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
                 disabled={autoRunning}
                 value={takeProfit}
                 onChange={(e) => setTakeProfit(Math.max(0, Number(e.target.value) || 0))}
-                className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
               />
             </div>
             <div>
@@ -730,7 +786,7 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
                 disabled={autoRunning}
                 value={stopLoss}
                 onChange={(e) => setStopLoss(Math.max(0, Number(e.target.value) || 0))}
-                className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+                className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
               />
             </div>
           </div>
@@ -747,7 +803,7 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
               disabled={autoRunning}
               value={martingale}
               onChange={(e) => setMartingale(Math.max(1, Math.min(5, Number(e.target.value) || 1)))}
-              className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm font-black text-white focus:outline-none focus:border-[#00C853]"
             />
           </div>
 
@@ -786,11 +842,50 @@ export const OverUnderPanel: React.FC<OverUnderPanelProps> = ({
 
       {/* History */}
       <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#1A241E] flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#1A241E] flex items-center justify-between">
           <h3 className="text-sm font-black text-white">Over / Under Trade History</h3>
           <span className="text-xs font-mono text-zinc-500">{ouTrades.length} records</span>
         </div>
-        <div className="overflow-x-auto">
+
+        {/* Mobile History Cards */}
+        <div className="md:hidden divide-y divide-[#17201A]">
+          {ouTrades.length === 0 ? (
+            <p className="py-6 text-center text-xs text-zinc-500">No Over / Under trades yet.</p>
+          ) : (
+            ouTrades.map((t) => (
+              <div key={`m-${t.id}`} className="px-4 py-3 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-black text-white truncate">
+                    {MARKET_BY_SYMBOL[t.symbol]?.shortName || t.symbol} ·{' '}
+                    {getContractLabel(t.contractType, t.barrier)}
+                  </p>
+                  <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                    #{t.entryDigit ?? '—'} → #{t.exitDigit ?? '—'} · ${t.stake.toFixed(2)} ·{' '}
+                    {new Date(t.timestamp).toLocaleTimeString()}
+                  </p>
+                </div>
+                <span
+                  className={`font-mono tabular-nums font-black shrink-0 ${
+                    t.status === 'won'
+                      ? 'text-[#00C853]'
+                      : t.status === 'lost' || t.status === 'error'
+                      ? 'text-[#EF4444]'
+                      : 'text-[#FACC15]'
+                  }`}
+                >
+                  {t.status === 'open'
+                    ? 'OPEN'
+                    : t.status === 'error'
+                    ? 'ERR'
+                    : `${t.profit >= 0 ? '+' : ''}$${t.profit.toFixed(2)}`}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop History Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">
               <tr>

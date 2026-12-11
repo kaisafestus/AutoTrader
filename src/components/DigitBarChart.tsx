@@ -54,7 +54,7 @@ export const DigitBarChart: React.FC<DigitBarChartProps> = ({
     ...analysis.stats.map((s) => s.pct)
   );
 
-  const chartHeight = compact ? 150 : 210;
+  const trackHeightClass = compact ? 'h-[104px] sm:h-[120px]' : 'h-[130px] sm:h-[174px]';
   const refLineBottomPct =
     referenceLinePct !== null ? Math.min(96, Math.max(4, (referenceLinePct / maxPct) * 100)) : null;
 
@@ -66,12 +66,12 @@ export const DigitBarChart: React.FC<DigitBarChartProps> = ({
   const tail20 = recentDigits.slice(-20);
 
   return (
-    <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-4 sm:p-5">
+    <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3 sm:p-5">
       {/* Header row: Spot price & classic bar color legend */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#1A241E]">
-        <div className="flex items-baseline gap-3">
-          <span className="text-xs font-bold text-zinc-400">Live Spot</span>
-          <span className="font-mono tabular-nums text-2xl sm:text-3xl font-black tracking-tight text-white">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pb-3.5 sm:pb-4 border-b border-[#1A241E]">
+        <div className="flex items-baseline gap-2.5 sm:gap-3">
+          <span className="text-[11px] sm:text-xs font-bold text-zinc-400">Live Spot</span>
+          <span className="font-mono tabular-nums text-xl sm:text-3xl font-black tracking-tight text-white">
             {quotePrefix}
             {quoteLast && (
               <span
@@ -87,13 +87,13 @@ export const DigitBarChart: React.FC<DigitBarChartProps> = ({
               </span>
             )}
           </span>
-          <span className="text-xs font-mono tabular-nums text-zinc-500">
+          <span className="text-[11px] sm:text-xs font-mono tabular-nums text-zinc-500">
             {analysis.totalTicks} ticks
           </span>
         </div>
 
         {/* Clean unboxed legend */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-bold text-zinc-300">
+        <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-[11px] sm:text-xs font-bold text-zinc-300">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 bg-[#00C853] rounded-[2px] inline-block" />
             Most (#{analysis.mostDigit})
@@ -114,55 +114,75 @@ export const DigitBarChart: React.FC<DigitBarChartProps> = ({
       </div>
 
       {/* Classic Old-Deriv Vertical Percentage Bars */}
-      <div className="relative mt-5">
-        {refLineBottomPct !== null && (
-          <div
-            className="pointer-events-none absolute left-0 right-0 z-10 border-t border-dashed border-[#FACC15]/70"
-            style={{ bottom: `calc(${refLineBottomPct}% * 0.72 + 58px)` }}
-          >
-            <span className="absolute right-0 -top-4 text-[10px] font-mono font-bold text-[#FACC15] bg-[#0B100D] px-1">
-              {referenceLinePct}% threshold
-            </span>
-          </div>
-        )}
-
-        <div className="grid grid-cols-10 gap-1.5 sm:gap-2.5 items-end">
+      <div className="mt-4 sm:mt-5">
+        {/* Top percentage readouts */}
+        <div className="grid grid-cols-10 gap-1 sm:gap-2.5 mb-1.5">
           {analysis.stats.map((stat) => {
             const isCurrentTick = lastDigit === stat.digit;
-            const isEntry = entryDigits.includes(stat.digit);
-            const isBarrier = selectedBarrier === stat.digit;
-            const barPx =
-              analysis.totalTicks > 0
-                ? Math.max(8, Math.round((stat.pct / maxPct) * (chartHeight - 36)))
-                : 8;
-
             return (
-              <div key={stat.digit} className="flex flex-col items-center">
-                {/* Percentage top readout */}
+              <div key={`pct-${stat.digit}`} className="text-center">
                 <span
-                  className={`font-mono tabular-nums text-[10px] sm:text-xs font-extrabold mb-1.5 leading-none ${
+                  className={`font-mono tabular-nums text-[9px] sm:text-xs font-extrabold leading-none tracking-tighter sm:tracking-normal ${
                     isCurrentTick ? 'text-white' : ROLE_TEXT_CLASSES[stat.role]
                   }`}
                 >
-                  {stat.pct.toFixed(1)}%
+                  {stat.pct.toFixed(1)}
+                  <span className="hidden sm:inline">%</span>
                 </span>
+              </div>
+            );
+          })}
+        </div>
 
-                {/* Bar track */}
+        {/* Bar track band with exact proportional threshold overlay */}
+        <div className={`relative ${trackHeightClass}`}>
+          {refLineBottomPct !== null && (
+            <div
+              className="pointer-events-none absolute left-0 right-0 z-10 border-t border-dashed border-[#FACC15]/80"
+              style={{ bottom: `${refLineBottomPct}%` }}
+            >
+              <span className="absolute right-0 -top-3.5 text-[9px] sm:text-[10px] font-mono font-bold text-[#FACC15] bg-[#0B100D]/90 px-1">
+                {referenceLinePct}%
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-10 gap-1 sm:gap-2.5 h-full">
+            {analysis.stats.map((stat) => {
+              const isCurrentTick = lastDigit === stat.digit;
+              const heightPct =
+                analysis.totalTicks > 0
+                  ? Math.max(5, Math.min(100, (stat.pct / maxPct) * 100))
+                  : 5;
+
+              return (
                 <div
-                  className="w-full flex items-end justify-center bg-[#070A08] border border-[#17201A] rounded-t-sm overflow-hidden"
-                  style={{ height: `${chartHeight - 36}px` }}
+                  key={`bar-${stat.digit}`}
+                  className="w-full h-full flex items-end justify-center bg-[#070A08] border border-[#17201A] rounded-t-sm overflow-hidden"
                 >
                   <div
                     className={`w-full rounded-t-sm transition-all duration-150 ${ROLE_BAR_CLASSES[stat.role]} ${
                       isCurrentTick ? 'brightness-125' : 'opacity-90'
                     }`}
-                    style={{ height: `${barPx}px` }}
+                    style={{ height: `${heightPct}%` }}
                   />
                 </div>
+              );
+            })}
+          </div>
+        </div>
 
-                {/* Classic Digit Ring / Box */}
+        {/* Digit boxes & role tags */}
+        <div className="grid grid-cols-10 gap-1 sm:gap-2.5 mt-1.5 sm:mt-2">
+          {analysis.stats.map((stat) => {
+            const isCurrentTick = lastDigit === stat.digit;
+            const isEntry = entryDigits.includes(stat.digit);
+            const isBarrier = selectedBarrier === stat.digit;
+
+            return (
+              <div key={`box-${stat.digit}`} className="flex flex-col items-center">
                 <div
-                  className={`mt-2 w-full py-1.5 text-center rounded-sm border font-display font-black text-sm sm:text-base tabular-nums transition-colors duration-100 ${
+                  className={`w-full py-1 sm:py-1.5 text-center rounded-sm border font-display font-black text-xs sm:text-base tabular-nums transition-colors duration-100 ${
                     isCurrentTick
                       ? 'bg-[#00C853] text-black border-[#00C853]'
                       : isEntry
@@ -174,10 +194,8 @@ export const DigitBarChart: React.FC<DigitBarChartProps> = ({
                 >
                   {stat.digit}
                 </div>
-
-                {/* Role / Entry sub-label */}
                 <span
-                  className={`mt-1 text-[9px] sm:text-[10px] font-black tracking-tight h-3.5 leading-none ${
+                  className={`mt-1 text-[8px] sm:text-[10px] font-black tracking-tighter sm:tracking-tight h-3.5 leading-none ${
                     isEntry
                       ? 'text-[#FACC15]'
                       : isBarrier

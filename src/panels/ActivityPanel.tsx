@@ -194,8 +194,8 @@ export const ActivityPanel: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Toolbar matching Deriv Reports (Saved History / Statement / Profit Table) */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3.5">
-        <div className="flex flex-wrap items-center gap-1 bg-[#050706] border border-[#1A241E] rounded-md p-1">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-[#0B100D] border border-[#1E2A22] rounded-lg p-3 sm:p-3.5">
+        <div className="flex items-center gap-1 overflow-x-auto bg-[#050706] border border-[#1A241E] rounded-md p-1">
           {[
             { key: 'session' as const, label: `Saved History (${trades.length})` },
             { key: 'statement' as const, label: `Statement (${statementTxs.length})` },
@@ -209,7 +209,7 @@ export const ActivityPanel: React.FC = () => {
                 setActionFilter('all');
                 setConfirmClear(false);
               }}
-              className={`px-3 py-1.5 text-xs font-black rounded-sm whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 text-xs font-black rounded-sm whitespace-nowrap shrink-0 transition-colors ${
                 tab === item.key
                   ? 'bg-[#00C853] text-black'
                   : 'text-zinc-400 hover:text-white'
@@ -225,7 +225,7 @@ export const ActivityPanel: React.FC = () => {
             <select
               value={modeFilter}
               onChange={(e) => setModeFilter(e.target.value as 'all' | 'live' | 'demo' | 'paper')}
-              className="bg-[#050706] border border-[#1E2A22] rounded-md px-2.5 py-1.5 text-xs font-bold text-zinc-200 focus:outline-none focus:border-[#00C853]"
+              className="min-h-[38px] sm:min-h-0 bg-[#050706] border border-[#1E2A22] rounded-md px-2.5 py-1.5 text-base sm:text-xs font-bold text-zinc-200 focus:outline-none focus:border-[#00C853]"
               aria-label="Filter by account mode"
             >
               <option value="all">All Modes</option>
@@ -235,21 +235,21 @@ export const ActivityPanel: React.FC = () => {
             </select>
           )}
 
-          <div className="relative flex-1 sm:w-44">
+          <div className="relative flex-1 min-w-[140px] sm:w-44">
             <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Ref ID or market..."
-              className="w-full bg-[#050706] border border-[#1E2A22] rounded-md pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#00C853]"
+              className="w-full min-h-[38px] sm:min-h-0 bg-[#050706] border border-[#1E2A22] rounded-md pl-8 pr-3 py-1.5 text-base sm:text-xs text-white focus:outline-none focus:border-[#00C853]"
             />
           </div>
 
           <select
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
-            className="bg-[#050706] border border-[#1E2A22] rounded-md px-2.5 py-1.5 text-xs font-bold text-zinc-200 focus:outline-none focus:border-[#00C853]"
+            className="min-h-[38px] sm:min-h-0 bg-[#050706] border border-[#1E2A22] rounded-md px-2.5 py-1.5 text-base sm:text-xs font-bold text-zinc-200 focus:outline-none focus:border-[#00C853]"
           >
             <option value="all">All Status</option>
             {tab === 'statement' ? (
@@ -390,7 +390,50 @@ export const ActivityPanel: React.FC = () => {
                   {modeFilter === 'all' ? 'All modes' : `${modeFilter} only`}
                 </span>
               </div>
-              <div className="overflow-x-auto">
+              {/* Mobile Strategy Profitability Cards */}
+              <div className="md:hidden divide-y divide-[#17201A]">
+                {profitabilityStats.strategies.map((s) => {
+                  const runs = s.won + s.lost;
+                  const wr = runs > 0 ? (s.won / runs) * 100 : 0;
+                  const roi = s.staked > 0 ? (s.profit / s.staked) * 100 : 0;
+                  return (
+                    <div key={`m-${s.source}`} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-black text-white">{s.source}</p>
+                        <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                          {runs} runs (<span className="text-[#00C853]">{s.won}W</span>/
+                          <span className="text-[#EF4444]">{s.lost}L</span>) · {wr.toFixed(1)}% · $
+                          {s.staked.toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="text-right font-mono tabular-nums shrink-0">
+                        <p
+                          className={`font-black ${
+                            s.profit > 0
+                              ? 'text-[#00C853]'
+                              : s.profit < 0
+                              ? 'text-[#EF4444]'
+                              : 'text-white'
+                          }`}
+                        >
+                          {s.profit >= 0 ? '+' : ''}${s.profit.toFixed(2)}
+                        </p>
+                        <p
+                          className={`text-[10px] font-bold ${
+                            roi > 0 ? 'text-[#00C853]' : roi < 0 ? 'text-[#EF4444]' : 'text-zinc-500'
+                          }`}
+                        >
+                          ROI {roi >= 0 ? '+' : ''}
+                          {roi.toFixed(1)}%
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Strategy Profitability Table */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">
                     <tr>
@@ -449,9 +492,140 @@ export const ActivityPanel: React.FC = () => {
         </div>
       )}
 
-      {/* Table Surface */}
+      {/* Records Surface */}
       <div className="bg-[#0B100D] border border-[#1E2A22] rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-[#17201A]">
+          {tab === 'session' && (
+            filteredSession.length === 0 ? (
+              <p className="py-10 px-4 text-center text-sm text-zinc-500">
+                No saved trades recorded yet. Trades auto-save here across refreshes.
+              </p>
+            ) : (
+              filteredSession.map((t) => (
+                <div key={`m-${t.id}`} className="p-4 flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-black text-white">
+                        {MARKET_BY_SYMBOL[t.symbol]?.shortName || t.symbol}
+                      </span>
+                      <span className="font-mono font-bold text-[#00C853]">
+                        {getContractLabel(t.contractType, t.barrier)}
+                      </span>
+                      <span className="text-[10px] font-mono uppercase text-zinc-500">{t.mode}</span>
+                    </div>
+                    <p className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                      {t.source} · #{t.entryDigit ?? '—'} → #{t.exitDigit ?? '—'} ·{' '}
+                      {new Date(t.timestamp).toLocaleTimeString()}
+                    </p>
+                  </div>
+                  <div className="text-right font-mono tabular-nums shrink-0">
+                    <p
+                      className={`text-sm font-black ${
+                        t.status === 'won'
+                          ? 'text-[#00C853]'
+                          : t.status === 'lost' || t.status === 'error'
+                          ? 'text-[#EF4444]'
+                          : 'text-[#FACC15]'
+                      }`}
+                    >
+                      {t.status === 'open'
+                        ? 'OPEN'
+                        : t.status === 'error'
+                        ? 'ERR'
+                        : `${t.profit >= 0 ? '+' : ''}${t.profit.toFixed(2)}`}
+                    </p>
+                    <p className="text-[10px] text-zinc-500">
+                      Stake {t.stake.toFixed(2)} {activeCurrency}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )
+          )}
+
+          {tab === 'statement' && (
+            !isAuthorized ? (
+              <p className="py-10 px-4 text-center text-sm text-zinc-500">
+                Connect your Deriv account to pull your official Deriv Statement.
+              </p>
+            ) : filteredStatement.length === 0 ? (
+              <p className="py-10 px-4 text-center text-sm text-zinc-500">
+                No statement transactions found.
+              </p>
+            ) : (
+              filteredStatement.map((tx) => (
+                <div key={`m-${tx.transaction_id}`} className="p-4 flex items-start justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-mono font-black uppercase text-white">
+                      {tx.action_type} · #{tx.transaction_id}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">
+                      {tx.longcode || tx.shortcode || '—'}
+                    </p>
+                    <p className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                      {new Date(tx.transaction_time * 1000).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="text-right font-mono tabular-nums shrink-0">
+                    <p
+                      className={`font-black ${
+                        tx.amount >= 0 ? 'text-[#00C853]' : 'text-[#EF4444]'
+                      }`}
+                    >
+                      {tx.amount >= 0 ? '+' : ''}
+                      {tx.amount.toFixed(2)}
+                    </p>
+                    <p className="text-[10px] text-zinc-400">
+                      Bal {tx.balance_after.toFixed(2)} {activeCurrency}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )
+          )}
+
+          {tab === 'profit' && (
+            !isAuthorized ? (
+              <p className="py-10 px-4 text-center text-sm text-zinc-500">
+                Connect your Deriv account to load your official Profit Table.
+              </p>
+            ) : filteredProfit.length === 0 ? (
+              <p className="py-10 px-4 text-center text-sm text-zinc-500">
+                No closed Deriv contracts found.
+              </p>
+            ) : (
+              filteredProfit.map((r) => {
+                const net = r.sell_price - r.buy_price;
+                return (
+                  <div key={`m-${r.contract_id}`} className="p-4 flex items-start justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-mono font-black text-white">#{r.contract_id}</p>
+                      <p className="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">
+                        {r.longcode || r.shortcode}
+                      </p>
+                      <p className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                        {new Date(r.sell_time * 1000).toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      <p className={`font-black ${net >= 0 ? 'text-[#00C853]' : 'text-[#EF4444]'}`}>
+                        {net >= 0 ? '+' : ''}
+                        {net.toFixed(2)} {activeCurrency}
+                      </p>
+                      <p className="text-[10px] text-zinc-400">
+                        {r.buy_price.toFixed(2)} → {r.sell_price.toFixed(2)}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })
+            )
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden md:block overflow-x-auto">
           {tab === 'session' && (
             <table className="w-full text-left text-xs">
               <thead className="bg-[#070A08] text-zinc-400 border-b border-[#1A241E]">

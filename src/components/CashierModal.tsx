@@ -121,14 +121,14 @@ export const CashierModal: React.FC<CashierModalProps> = ({ open, initialMode, o
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="NeoTrades Cashier"
     >
-      <div className="bg-[#0B100D] border border-[#243329] rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+      <div className="bg-[#0B100D] border border-[#243329] rounded-lg w-full max-w-2xl max-h-[92dvh] overflow-y-auto">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1A241E]">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[#1A241E]">
           <div>
             <h2 className="text-lg font-black text-white tracking-tight">Wallet & Cashier</h2>
             <p className="text-xs text-zinc-400 mt-0.5">
@@ -328,19 +328,19 @@ export const CashierModal: React.FC<CashierModalProps> = ({ open, initialMode, o
                 <p className="text-xs font-black text-zinc-300">
                   Direct Deriv Payment Agent Withdrawal (Real Account)
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="email"
                     placeholder="Your Deriv account email"
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
-                    className="flex-1 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-[#00C853]"
+                    className="flex-1 min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-[#00C853]"
                   />
                   <button
                     type="button"
                     disabled={busy || !isAuthorized}
                     onClick={handleSendVerifyEmail}
-                    className="px-3.5 py-2 bg-[#141E17] border border-[#2A3C30] hover:border-[#00C853] text-xs font-black text-white rounded-md whitespace-nowrap disabled:opacity-40"
+                    className="min-h-[42px] sm:min-h-0 px-3.5 py-2 bg-[#141E17] border border-[#2A3C30] hover:border-[#00C853] text-xs font-black text-white rounded-md whitespace-nowrap disabled:opacity-40"
                   >
                     Send Code
                   </button>
@@ -355,7 +355,7 @@ export const CashierModal: React.FC<CashierModalProps> = ({ open, initialMode, o
                       <select
                         value={agentLoginId}
                         onChange={(e) => setAgentLoginId(e.target.value)}
-                        className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:border-[#00C853]"
+                        className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 text-base sm:text-sm text-white focus:outline-none focus:border-[#00C853]"
                       >
                         <option value="">Select verified agent...</option>
                         {paymentAgents.map((pa) => (
@@ -370,7 +370,7 @@ export const CashierModal: React.FC<CashierModalProps> = ({ open, initialMode, o
                         placeholder="e.g. CR1234567"
                         value={agentLoginId}
                         onChange={(e) => setAgentLoginId(e.target.value)}
-                        className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm text-white focus:outline-none focus:border-[#00C853]"
+                        className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm text-white focus:outline-none focus:border-[#00C853]"
                       />
                     )}
                   </div>
@@ -383,17 +383,17 @@ export const CashierModal: React.FC<CashierModalProps> = ({ open, initialMode, o
                       placeholder="Paste code from Deriv email"
                       value={verificationCode}
                       onChange={(e) => setVerificationCode(e.target.value)}
-                      className="w-full bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-sm text-white focus:outline-none focus:border-[#00C853]"
+                      className="w-full min-h-[42px] sm:min-h-0 bg-[#050706] border border-[#243329] rounded-md px-3 py-2 font-mono text-base sm:text-sm text-white focus:outline-none focus:border-[#00C853]"
                     />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 pt-1">
                   <button
                     type="button"
                     disabled={busy || !isAuthorized || isVirtual}
                     onClick={handlePaymentAgentWithdraw}
-                    className="px-4 py-2.5 bg-[#00C853] hover:bg-[#16A34A] text-black text-sm font-black rounded-md disabled:opacity-40"
+                    className="w-full sm:w-auto px-4 py-2.5 bg-[#00C853] hover:bg-[#16A34A] text-black text-sm font-black rounded-md disabled:opacity-40"
                   >
                     Submit Agent Withdrawal
                   </button>
@@ -401,7 +401,7 @@ export const CashierModal: React.FC<CashierModalProps> = ({ open, initialMode, o
                     href="https://mpesafx.com/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#111914] hover:bg-[#19241D] border border-[#26352B] text-white text-sm font-bold rounded-md"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#111914] hover:bg-[#19241D] border border-[#26352B] text-white text-sm font-bold rounded-md"
                   >
                     Open M-PesaFX Portal
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -410,7 +410,7 @@ export const CashierModal: React.FC<CashierModalProps> = ({ open, initialMode, o
                     href="https://app.deriv.com/cashier/withdrawal"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#111914] hover:bg-[#19241D] border border-[#26352B] text-white text-sm font-bold rounded-md"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#111914] hover:bg-[#19241D] border border-[#26352B] text-white text-sm font-bold rounded-md"
                   >
                     Deriv Cashier
                     <ExternalLink className="w-3.5 h-3.5" />

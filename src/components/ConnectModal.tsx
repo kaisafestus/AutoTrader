@@ -25,12 +25,12 @@ export const ConnectModal: React.FC<ConnectModalProps> = ({ open, onClose }) => 
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Connect Deriv Account"
     >
-      <div className="bg-[#0B100D] border border-[#243329] rounded-lg w-full max-w-md overflow-hidden">
+      <div className="bg-[#0B100D] border border-[#243329] rounded-lg w-full max-w-md max-h-[92dvh] overflow-y-auto">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#1A241E]">
           <h2 className="text-lg font-black text-white">Connect Deriv Account</h2>
           <button
